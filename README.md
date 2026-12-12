@@ -164,8 +164,11 @@ ticks, then create an `sma` with `time_period` 5 on `1min`, and it is ready
 on the rule's first tick. With fewer candles than its period an indicator
 stays not ready and its comparisons are false. Each closed candle is saved
 once to `eval_candles` in the tick transaction, and older rows are pruned
-there, so history survives `kill -9` and a failed commit rolls it back in
-memory too. A batch that closes no candle writes nothing extra.
+there, so closed history survives `kill -9` and a failed commit rolls it back
+in memory too. A batch that closes no candle writes nothing extra. The
+unfinished candle is saved only for symbols with an indicator rule: saving it
+for every `EVAL:` symbol made burst commits about 20% slower, so a restart can
+lose the one unfinished candle of a symbol that no indicator uses yet.
 
 **When a live tick happened.** Twelve Data floors every live price's
 `timestamp` to the start of its minute, so taken literally each `triggered_at`

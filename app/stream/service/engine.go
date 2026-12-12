@@ -314,7 +314,12 @@ func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale boo
 		}
 	}
 	for symbol, b := range books {
-		if len(b.frames) > 0 && stream.IsEval(symbol) {
+		// Open candles and indicator windows are saved only where a rule
+		// computes an indicator: rewriting the open candles of every EVAL:
+		// symbol each batch made burst commits ~20% slower. Closed candles
+		// are always saved (ch.Candles), so a restart loses at most the
+		// unfinished candle of a symbol without indicator rules.
+		if stream.IsEval(symbol) && b.frames.HasSeries() {
 			if ch.Frames == nil {
 				ch.Frames = map[string]stream.Frames{}
 			}

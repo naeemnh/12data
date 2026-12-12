@@ -150,6 +150,16 @@ func (fs Frames) Advance(t Tick) []ClosedCandle {
 	return closed
 }
 
+// HasSeries reports whether any rule's indicator is computed on fs.
+func (fs Frames) HasSeries() bool {
+	for _, f := range fs {
+		if len(f.Series) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *Frame) NeedsWarmup() bool {
 	for _, i := range f.Series {
 		if i.pending {
