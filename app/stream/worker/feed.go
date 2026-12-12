@@ -22,9 +22,6 @@ import (
 	"github.com/naeemnh/12data/app/stream"
 )
 
-// DefaultURL is Twelve Data's real-time price endpoint.
-const DefaultURL = "wss://ws.twelvedata.com/v1/quotes/price"
-
 // Engine is what the feed needs from the stream engine.
 type Engine interface {
 	// Symbols lists every symbol some streaming rule watches.
@@ -52,7 +49,7 @@ type Feed struct {
 	chunk       int // symbols per subscribe message
 }
 
-// New returns a feed for the endpoint at baseURL (DefaultURL in production).
+// New returns a feed for the WebSocket endpoint at baseURL.
 func New(baseURL, apiKey string, engine Engine, log *slog.Logger) (*Feed, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil {

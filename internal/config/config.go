@@ -13,6 +13,7 @@ type Config struct {
 	DBPath           string
 	EvalToken        string
 	TwelveDataAPIKey string
+	TwelveDataWSURL  string
 	LogLevel         slog.Level
 }
 
@@ -23,6 +24,7 @@ func FromEnv() Config {
 		DBPath:           env("DB_PATH", "data/engine.db"),
 		EvalToken:        os.Getenv("EVAL_TOKEN"),
 		TwelveDataAPIKey: os.Getenv("TWELVE_DATA_API_KEY"),
+		TwelveDataWSURL:  env("TWELVE_DATA_WS_URL", "wss://ws.twelvedata.com/v1/quotes/price"),
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(strings.ToUpper(env("LOG_LEVEL", "info")))); err != nil {
 		c.LogLevel = slog.LevelInfo

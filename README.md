@@ -19,6 +19,7 @@ go run . serve
 | `DB_PATH` | `data/engine.db` | SQLite file; all state lives here |
 | `EVAL_TOKEN` | (none) | Bearer token for `POST /eval/ticks`; without it that endpoint returns 401 |
 | `TWELVE_DATA_API_KEY` | (none) | Twelve Data REST and WebSocket key |
+| `TWELVE_DATA_WS_URL` | `wss://ws.twelvedata.com/v1/quotes/price` | WebSocket price endpoint |
 | `LOG_LEVEL` | `info` | `debug` also logs every request |
 
 Without `TWELVE_DATA_API_KEY` the engine still serves the API and eval ticks,

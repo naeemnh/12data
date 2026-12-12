@@ -76,7 +76,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if cfg.TwelveDataAPIKey == "" {
 		log.Warn("TWELVE_DATA_API_KEY is not set: the live feed is off, only eval ticks reach the engine")
 	} else {
-		feed, err := streamworker.New(streamworker.DefaultURL, cfg.TwelveDataAPIKey, engine, log)
+		feed, err := streamworker.New(cfg.TwelveDataWSURL, cfg.TwelveDataAPIKey, engine, log)
 		if err != nil {
 			return err
 		}
