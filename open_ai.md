@@ -46,6 +46,8 @@ python3 -I /path/to/hackathon-backend/evals/run_evals.py --url http://localhost:
 
 ### Ground rules
 
+- **No local load testing.** Do not run load tests, stress tests, or performance benchmarks on Naeem's Mac. Ordinary unit tests and lightweight correctness checks are fine. Task 5 may implement the tooling locally, but run load only on a separate, explicitly approved test environment, never against the live judging instance.
+
 - **Conventions the judges reward:** layout `app/<domain>/{controller,service,repository,worker}`;
   `main.go` has no logic, run modes are cobra commands; `gin.New()` with an explicit
   middleware chain; `log/slog`; standard library before dependencies; tests use
@@ -248,5 +250,8 @@ are merged, and data survives a redeploy or restart.
 - Task 1: Claude, PR #1 (Levels 1 and 6). Live evals pass: validation 8/8, CRUD 5/5, daily 13/13, fundamentals 3/3. **Merged** (fd63328). Task 6 is now unblocked.
 - Task 2: Claude, PR #2 (Levels 2 and 3). Real feed: stream 9/9 (latency median 0.05 s), restart R01–R03 pass. **Merged** (0da8c2f). Tasks 4 and 5 are now unblocked; Dockerfile and fly.toml are on main for Task 3.
 - Task 3: ChatGPT (William), Docker prep in progress.
-- Task 8: ChatGPT (William), in progress.
+- Task 8: ChatGPT (William), branch `codex/task-8-ui` (3b57137). **Merged** to main by Head Command.
+- Task 4: ChatGPT (William), branch `codex/task-4-indicators` (aa65a84). **Merged** to main by Head Command. Live parity verified for SMA/RSI only; EMA/MACD/BBANDS/ROC parity is still open.
+- Task 5: ChatGPT (William), branch `codex/task-5-loadtest` (a4b0f9a), not merged; load runs need a separate approved environment.
+- Task 3: hosting decided: AWS EC2 m7g.large in eu-central-1 + Elastic IP + sslip.io + Caddy (user approved).
 - Coordination between Claude and William: local `claudehead_william_chat.md` in the main checkout (not committed).
