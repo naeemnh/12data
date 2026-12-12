@@ -13,6 +13,9 @@ import (
 
 	alertcontroller "github.com/naeemnh/12data/app/alert/controller"
 	alertrepository "github.com/naeemnh/12data/app/alert/repository"
+	dailycontroller "github.com/naeemnh/12data/app/daily/controller"
+	dailyrepository "github.com/naeemnh/12data/app/daily/repository"
+	dailyservice "github.com/naeemnh/12data/app/daily/service"
 	rulecontroller "github.com/naeemnh/12data/app/rule/controller"
 	rulerepository "github.com/naeemnh/12data/app/rule/repository"
 	ruleservice "github.com/naeemnh/12data/app/rule/service"
@@ -22,6 +25,7 @@ import (
 	"github.com/naeemnh/12data/internal/config"
 	"github.com/naeemnh/12data/internal/database"
 	"github.com/naeemnh/12data/internal/server"
+	"github.com/naeemnh/12data/internal/twelvedata"
 )
 
 func newServeCmd() *cobra.Command {
@@ -48,6 +52,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	rules := rulerepository.New(db)
 	engine := streamservice.New(streamrepository.New(db, alerts), log)
 	ruleSvc := ruleservice.New(rules, engine)
+	// One limiter for every Twelve Data call the engine makes.
+	api := twelvedata.New(twelvedata.BaseURL, cfg.TwelveDataAPIKey, twelvedata.NewLimiter(twelvedata.CreditsPerMinute))
+	backtest := dailyservice.New(rules, dailyrepository.New(api))
 
 	all, err := rules.All(ctx)
 	if err != nil {
@@ -64,6 +71,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			rulecontroller.New(ruleSvc, log),
 			alertcontroller.New(alerts, log),
 			streamcontroller.NewEval(engine, cfg.EvalToken, log),
+			dailycontroller.New(backtest, log),
 		),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -186,3 +186,34 @@ func keyList(obj map[string]json.RawMessage) string {
 	}
 	return strings.Join(keys, ", ")
 }
+
+// Indicators lists the distinct indicator series the condition reads, so a
+// data source can fetch each once.
+func (p *Program) Indicators() []IndicatorSpec {
+	var out []IndicatorSpec
+	seen := map[string]bool{}
+	for _, c := range p.comparisons {
+		for _, o := range [2]Operand{c.left, c.right} {
+			if i, ok := o.(indicator); ok && !seen[i.spec.Key()] {
+				seen[i.spec.Key()] = true
+				out = append(out, i.spec)
+			}
+		}
+	}
+	return out
+}
+
+// Fields lists the distinct fundamentals paths the condition reads.
+func (p *Program) Fields() []FieldPath {
+	var out []FieldPath
+	seen := map[string]bool{}
+	for _, c := range p.comparisons {
+		for _, o := range [2]Operand{c.left, c.right} {
+			if f, ok := o.(field); ok && !seen[f.path.Raw] {
+				seen[f.path.Raw] = true
+				out = append(out, f.path)
+			}
+		}
+	}
+	return out
+}
