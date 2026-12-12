@@ -126,11 +126,11 @@ func (i *Indicator) rolling(x float64) {
 	}
 	deviation := math.Sqrt(max(0, i.Squares/float64(i.period)-i.Value*i.Value))
 	switch i.spec.Output {
-	case "upper_band":
+	case "", "upper_band":
 		i.Value += i.multiplier() * deviation
 	case "lower_band":
 		i.Value -= i.multiplier() * deviation
-	case "", "middle_band":
+	case "middle_band":
 	default:
 		i.Ready = false
 	}
@@ -178,7 +178,7 @@ func (i *Indicator) macd(x float64) {
 		i.Value, i.Ready = line, true
 	case "macd_signal":
 		i.Value, i.Ready = i.Signal.Value, signal
-	case "macd_hist", "macd_histogram":
+	case "macd_hist":
 		i.Value, i.Ready = line-i.Signal.Value, signal
 	}
 }

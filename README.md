@@ -136,8 +136,17 @@ transaction across a burst.
 **Stream indicators.** The first tick in a new UTC bucket closes the previous
 OHLC candle. Empty buckets are skipped. Before evaluating that tick the book
 updates each distinct SMA, EMA, RSI, MACD, Bollinger Bands or ROC series once.
-Price still reads the incoming tick. Use `output` to select `macd`,
-`macd_signal`, `macd_hist`, `upper_band`, `middle_band` or `lower_band`.
+Price still reads the incoming tick. `output` picks a line of a multi-line
+indicator, named as in the API response: `macd`, `macd_signal`, `macd_hist`
+for `macd`; `upper_band`, `middle_band`, `lower_band` for `bbands`. Without
+`output` a rule uses the first line (`macd`, `upper_band`), on the stream and
+in daily rules alike; any other `output` is a `400` naming the lines.
+
+**Mixing stream and daily operands.** A rule that combines a stream interval
+(`1min`, `5min`, `1h`) with a `1day` indicator or a `field` gets a `400`
+("mixes daily operands ... put them in separate rules"). Stream rules run on
+every tick and daily rules once per closed daily candle, so one rule cannot
+have both meanings; two rules make each one explicit.
 Eval candles and indicator windows commit alongside alerts and cursors.
 
 Live indicators warm up in the background using the shared credit limiter.

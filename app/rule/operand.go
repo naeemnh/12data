@@ -118,6 +118,13 @@ var supportedIntervals = []string{"1min", "5min", "1h", Daily}
 // any API indicator, since their values come from the API.
 var streamIndicators = []string{"bbands", "ema", "macd", "roc", "rsi", "sma"}
 
+// indicatorLines lists the lines of multi-line indicators, named as in the
+// API response, first line first. A rule without "output" uses the first.
+var indicatorLines = map[string][]string{
+	"bbands": {"upper_band", "middle_band", "lower_band"},
+	"macd":   {"macd", "macd_signal", "macd_hist"},
+}
+
 // Parameters that the engine sets itself when it calls the API.
 var reservedParams = []string{"apikey", "format", "outputsize", "symbol", "start_date", "end_date", "timezone"}
 
@@ -190,6 +197,15 @@ func parseIndicator(body json.RawMessage, path string) (Operand, error) {
 				return nil, invalid(path+"."+k, "%s", err.Error())
 			}
 			spec.Params[k] = p
+		}
+	}
+	if lines, ok := indicatorLines[spec.Name]; ok {
+		switch {
+		case spec.Output == "":
+			spec.Output = lines[0]
+		case !slices.Contains(lines, spec.Output):
+			return nil, invalid(path+".output", "%q is not a line of %s; use one of: %s",
+				spec.Output, spec.Name, strings.Join(lines, ", "))
 		}
 	}
 	if tp, ok := spec.Params["time_period"]; ok {

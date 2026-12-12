@@ -33,6 +33,9 @@ func TestBuildRejects(t *testing.T) {
 		{"empty all",
 			`{"symbols":["A"],"condition":{"all":[]}}`,
 			`condition.all: must be a non-empty array`},
+		{"unknown output of a multi-line indicator",
+			`{"symbols":["A"],"condition":{"left":{"indicator":{"name":"bbands","interval":"5min","output":"top_band"}},"op":"gt","right":{"value":1}}}`,
+			`condition.left.indicator.output: "top_band" is not a line of bbands; use one of: upper_band, middle_band, lower_band`},
 		{"daily and intraday mixed",
 			`{"symbols":["A"],"condition":{"all":[{"left":{"field":"statistics.x"},"op":"gt","right":{"value":1}},{"left":{"indicator":{"name":"rsi","interval":"5min"}},"op":"lt","right":{"value":1}}]}}`,
 			`mixes daily operands`},
@@ -133,6 +136,20 @@ func TestEventRule(t *testing.T) {
 	} {
 		if _, err := Compile([]byte(body)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", body, err, want)
+		}
+	}
+}
+
+func TestMultiLineIndicatorDefaultsToFirstLine(t *testing.T) {
+	for name, want := range map[string]string{"bbands": "upper_band", "macd": "macd"} {
+		for _, interval := range []string{"5min", "1day"} {
+			p, err := Compile([]byte(`{"left":{"indicator":{"name":"` + name + `","interval":"` + interval + `"}},"op":"gt","right":{"value":1}}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Indicators()[0].Output; got != want {
+				t.Errorf("%s(%s) without output uses %q, want %q", name, interval, got, want)
+			}
 		}
 	}
 }
