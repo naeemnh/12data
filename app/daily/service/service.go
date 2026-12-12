@@ -60,6 +60,10 @@ func (s *Service) Backtest(ctx context.Context, userID, ruleID string, days int)
 	if err != nil {
 		return nil, err
 	}
+	if ev := r.Program.Event(); ev != "" {
+		return nil, &rule.ValidationError{Field: "rule",
+			Reason: fmt.Sprintf("is a %s event rule: it fires once per new item as it arrives and has no backtest", ev)}
+	}
 	if !r.Program.Backtestable() {
 		var intraday []string
 		for _, spec := range r.Program.Indicators() {

@@ -4,6 +4,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -44,8 +45,8 @@ type Source interface {
 
 // Store persists rule state with the alerts it produces.
 type Store interface {
-	Load(ctx context.Context) (map[repository.Key]daily.State, error)
-	Commit(ctx context.Context, alerts []alert.Alert, states map[repository.Key]daily.State) error
+	Load(ctx context.Context) (map[repository.Key]json.RawMessage, error)
+	Commit(ctx context.Context, alerts []alert.Alert, states map[repository.Key]any) error
 }
 
 // Worker watches daily rules and evaluates each of their symbols when a new
@@ -88,12 +89,26 @@ func New(source Source, store Store, usage func() twelvedata.Usage, log *slog.Lo
 
 // Load restores saved state and starts watching rules.
 func (w *Worker) Load(ctx context.Context, rules []*rule.Rule) error {
-	states, err := w.store.Load(ctx)
+	saved, err := w.store.Load(ctx)
 	if err != nil {
 		return err
 	}
+	ids := map[string]bool{}
+	for _, r := range rules {
+		ids[r.ID] = !r.Program.Streaming() && r.Program.Event() == ""
+	}
 	w.mu.Lock()
-	w.states = states
+	for key, raw := range saved {
+		if !ids[key.RuleID] {
+			continue // not a rule of ours, or deleted
+		}
+		var st daily.State
+		if err := json.Unmarshal(raw, &st); err != nil {
+			w.mu.Unlock()
+			return fmt.Errorf("daily state %v: %w", key, err)
+		}
+		w.states[key] = st
+	}
 	w.mu.Unlock()
 	for _, r := range rules {
 		w.Watch(r)
@@ -101,9 +116,9 @@ func (w *Worker) Load(ctx context.Context, rules []*rule.Rule) error {
 	return nil
 }
 
-// Watch starts evaluating a daily rule. Streaming rules are ignored.
+// Watch starts evaluating a daily rule. Streaming and event rules are ignored.
 func (w *Worker) Watch(r *rule.Rule) {
-	if r.Program.Streaming() {
+	if r.Program.Streaming() || r.Program.Event() != "" {
 		return
 	}
 	w.mu.Lock()
@@ -283,7 +298,11 @@ func (w *Worker) check(ctx context.Context, s string, now time.Time) (int, error
 		changed[key] = st
 	}
 	if len(changed) > 0 {
-		if err := w.store.Commit(ctx, alerts, changed); err != nil {
+		save := make(map[repository.Key]any, len(changed))
+		for k, v := range changed {
+			save[k] = v
+		}
+		if err := w.store.Commit(ctx, alerts, save); err != nil {
 			return 0, err
 		}
 	}

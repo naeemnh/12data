@@ -274,3 +274,45 @@ func Number(v any) (float64, bool) {
 	}
 	return 0, false
 }
+
+// NewsItem is one press release.
+type NewsItem struct {
+	ID    string
+	Time  time.Time
+	Title string
+}
+
+// PressReleases returns the latest n (at most 10) press releases for
+// symbol, newest first. A symbol the API has none for returns an empty list.
+func (c *Client) PressReleases(ctx context.Context, symbol string, n int) ([]NewsItem, error) {
+	body, err := c.Get(ctx, "press_releases", url.Values{"symbol": {symbol}, "outputsize": {strconv.Itoa(n)}})
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Code == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Items []struct {
+			ID       string `json:"id"`
+			Datetime string `json:"datetime"`
+			Title    string `json:"title"`
+		} `json:"press_releases"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("press_releases %s: %w", symbol, err)
+	}
+	out := make([]NewsItem, 0, len(resp.Items))
+	for _, it := range resp.Items {
+		if it.ID == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, it.Datetime)
+		if err != nil {
+			continue
+		}
+		out = append(out, NewsItem{ID: it.ID, Time: t.UTC(), Title: it.Title})
+	}
+	return out, nil
+}

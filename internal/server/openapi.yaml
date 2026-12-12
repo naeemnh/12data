@@ -105,6 +105,23 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /credits:
+    get:
+      summary: Twelve Data credit usage of the whole engine
+      responses:
+        "200":
+          description: Credits spent against the 610-a-minute budget
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  limit_per_minute: { type: integer }
+                  this_minute: { type: integer }
+                  last_minute: { type: integer }
+                  total: { type: integer }
+                  rate_limited: { type: integer, description: 429 answers seen }
+                  waiting: { type: integer, description: callers waiting for the next minute }
   /users/{user_id}/alerts:
     parameters:
       - $ref: "#/components/parameters/UserID"
@@ -224,6 +241,15 @@ components:
                 crosses_above is true only when the previous tick or candle had
                 left <= right and this one has left > right; crosses_below the reverse.
             right: { $ref: "#/components/schemas/Operand" }
+        - type: object
+          required: [event]
+          additionalProperties: false
+          description: |
+            An event rule, only as the whole condition. "news" fires once per
+            new press release for each symbol, from news published after the
+            rule was created. Event rules have no backtest.
+          properties:
+            event: { type: string, enum: [news] }
     Operand:
       oneOf:
         - type: object

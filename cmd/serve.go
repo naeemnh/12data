@@ -19,6 +19,7 @@ import (
 	dailyrepository "github.com/naeemnh/12data/app/daily/repository"
 	dailyservice "github.com/naeemnh/12data/app/daily/service"
 	dailyworker "github.com/naeemnh/12data/app/daily/worker"
+	newsworker "github.com/naeemnh/12data/app/news/worker"
 	rulecontroller "github.com/naeemnh/12data/app/rule/controller"
 	rulerepository "github.com/naeemnh/12data/app/rule/repository"
 	ruleservice "github.com/naeemnh/12data/app/rule/service"
@@ -60,8 +61,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 	api := twelvedata.New(twelvedata.BaseURL, cfg.TwelveDataAPIKey, twelvedata.NewLimiter(twelvedata.CreditsPerMinute))
 	dailySource := dailyrepository.New(api)
 	backtest := dailyservice.New(rules, dailySource)
-	dailyRules := dailyworker.New(dailySource, dailyrepository.NewStore(db, alerts), api.Usage, log)
-	ruleSvc := ruleservice.New(rules, engine, dailyRules)
+	offStream := dailyrepository.NewStore(db, alerts)
+	dailyRules := dailyworker.New(dailySource, offStream, api.Usage, log)
+	// News polls each symbol at most every 5 minutes, on at most 60 of the
+	// 610 credits a minute.
+	newsRules := newsworker.New(api, offStream, 5*time.Minute, 60, log)
+	ruleSvc := ruleservice.New(rules, engine, dailyRules, newsRules)
 
 	all, err := rules.All(ctx)
 	if err != nil {
@@ -72,6 +77,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	if err := dailyRules.Load(ctx, all); err != nil {
 		return fmt.Errorf("load daily rules: %w", err)
+	}
+	if err := newsRules.Load(ctx, all); err != nil {
+		return fmt.Errorf("load news rules: %w", err)
 	}
 	log.Info("engine loaded", "rules", len(all), "symbols", len(engine.Symbols()))
 
@@ -91,6 +99,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		workers.Go(func() { engine.RunWarmup(feedCtx, api) })
 		workers.Go(func() { feed.Run(feedCtx) })
 		workers.Go(func() { dailyRules.Run(feedCtx) })
+		workers.Go(func() { newsRules.Run(feedCtx) })
 	}
 
 	srv := &http.Server{
