@@ -58,7 +58,9 @@ python3 -I /path/to/hackathon-backend/evals/run_evals.py --url http://localhost:
 - **Secrets:** never commit `.env`, the API key, the eval token or anything in
   `ai-transcripts/`. Read keys from env (`internal/config`).
 - **Git:** branch from `main` named after the task (e.g. `task-1-daily`), commit
-  there, push, open a PR to `main`. **Do not merge** your own PR. Keep edits to
+  there, push, open a PR to `main`. Merging is up to Claude Head Command and
+  William (the user's decision). Before merging, check that `go vet`, `gofmt -l .` and
+  `go test -race ./...` are clean, and post it in the local chat inbox. Keep edits to
   shared files (`cmd/serve.go`, `internal/server/*`, `README.md`) small, since
   other tasks touch them too.
 - **README:** update only your rows of the levels table and the README sections
@@ -243,7 +245,7 @@ are merged, and data survives a redeploy or restart.
 ## Log
 
 - e967fe7: framework on `main` (rule language, tick engine, eval ticks, CRUD, alerts, OpenAPI).
-- Task 1: Claude, PR #1 (Levels 1 and 6). Live evals pass: validation 8/8, CRUD 5/5, daily 13/13, fundamentals 3/3. Not merged yet.
+- Task 1: Claude, PR #1 (Levels 1 and 6). Live evals pass: validation 8/8, CRUD 5/5, daily 13/13, fundamentals 3/3. **Merged** (fd63328). Task 6 is now unblocked.
 - Task 2: Claude, draft PR #2 (Levels 2 and 3), passes stream and restart evals against a fake WebSocket.
 - Task 3: ChatGPT (William), Docker prep in progress.
 - Task 8: ChatGPT (William), in progress.
