@@ -31,11 +31,21 @@ type Engine struct {
 
 	mu    sync.RWMutex
 	books map[string]*book
+
+	// symbolsChanged holds one pending signal when a symbol gained its first
+	// rule or lost its last one.
+	symbolsChanged chan struct{}
 }
 
 // New returns an engine with no rules. Call Load before serving.
 func New(store Store, log *slog.Logger) *Engine {
-	return &Engine{store: store, log: log, now: time.Now, books: map[string]*book{}}
+	return &Engine{
+		store:          store,
+		log:            log,
+		now:            time.Now,
+		books:          map[string]*book{},
+		symbolsChanged: make(chan struct{}, 1),
+	}
 }
 
 // book is everything the engine knows about one symbol. Its mutex serialises
@@ -97,8 +107,12 @@ func (e *Engine) Watch(r *rule.Rule) {
 		b := e.bookLocked(symbol)
 		e.mu.Unlock()
 		b.mu.Lock()
+		first := len(b.watches) == 0
 		b.watches[r.ID] = &watch{rule: r}
 		b.mu.Unlock()
+		if first {
+			e.notifySymbols()
+		}
 	}
 }
 
@@ -112,8 +126,25 @@ func (e *Engine) Unwatch(r *rule.Rule) {
 			continue
 		}
 		b.mu.Lock()
+		_, had := b.watches[r.ID]
 		delete(b.watches, r.ID)
+		gone := had && len(b.watches) == 0
 		b.mu.Unlock()
+		if gone {
+			e.notifySymbols()
+		}
+	}
+}
+
+// SymbolsChanged receives a value after the result of Symbols has changed.
+// Signals coalesce: one receive may stand for many changes, so read Symbols
+// again after each. It is meant for a single reader, the live feed.
+func (e *Engine) SymbolsChanged() <-chan struct{} { return e.symbolsChanged }
+
+func (e *Engine) notifySymbols() {
+	select {
+	case e.symbolsChanged <- struct{}{}:
+	default:
 	}
 }
 
@@ -133,11 +164,22 @@ func (e *Engine) Symbols() []string {
 	return out
 }
 
-// Process applies a batch of ticks: it checks each tick against its symbol's
-// rules, in order, and saves alerts and state in one transaction before
-// returning. A tick older than its symbol's last tick rejects the whole batch
-// with an *stream.OrderError and changes nothing.
+// Process applies a batch of eval ticks: it checks each tick against its
+// symbol's rules, in order, and saves alerts and state in one transaction
+// before returning. A tick older than its symbol's last tick rejects the whole
+// batch with an *stream.OrderError and changes nothing.
 func (e *Engine) Process(ctx context.Context, ticks []stream.Tick) error {
+	return e.process(ctx, ticks, false)
+}
+
+// Ingest applies a batch of live ticks the same way, except that a tick
+// older than its symbol's last tick is dropped instead of rejecting the batch:
+// a late tick from the feed must not hold back the ticks around it.
+func (e *Engine) Ingest(ctx context.Context, ticks []stream.Tick) error {
+	return e.process(ctx, ticks, true)
+}
+
+func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale bool) error {
 	if len(ticks) == 0 {
 		return nil
 	}
@@ -152,19 +194,33 @@ func (e *Engine) Process(ctx context.Context, ticks []stream.Tick) error {
 	for symbol, b := range books {
 		last[symbol] = b.lastTick
 	}
+	kept := ticks[:0:0]
 	for i, t := range ticks {
 		if t.Time.Before(last[t.Symbol]) {
-			return &stream.OrderError{Index: i, Symbol: t.Symbol, At: t.Time, Last: last[t.Symbol]}
+			if !dropStale {
+				return &stream.OrderError{Index: i, Symbol: t.Symbol, At: t.Time, Last: last[t.Symbol]}
+			}
+			e.log.DebugContext(ctx, "drop stale tick", "symbol", t.Symbol, "at", t.Time, "last", last[t.Symbol])
+			continue
 		}
 		last[t.Symbol] = t.Time
+		kept = append(kept, t)
+	}
+	if len(kept) == 0 {
+		return nil
 	}
 
+	// Evaluation changes books and rule states in place. Keep what they were
+	// so a failed commit can put them back: memory never runs ahead of the
+	// database, and the next tick is evaluated against what was saved.
+	undo := newUndo(books)
 	ch := stream.Changes{States: map[stream.StateKey]rule.State{}, Cursors: last}
 	dirty := map[stream.StateKey]*watch{}
-	for _, t := range ticks {
+	for _, t := range kept {
 		b := books[t.Symbol]
 		b.price, b.hasPrice, b.lastTick = t.Price, true, t.Time
 		for _, w := range b.watches {
+			undo.save(w)
 			out := w.rule.Program.Evaluate(b, &w.state)
 			if out.Fired {
 				ch.Alerts = append(ch.Alerts, alert.Alert{
@@ -186,13 +242,50 @@ func (e *Engine) Process(ctx context.Context, ticks []stream.Tick) error {
 		ch.States[key] = w.state.Clone()
 	}
 	if err := e.store.Commit(ctx, ch); err != nil {
-		return fmt.Errorf("commit %d ticks: %w", len(ticks), err)
+		undo.restore()
+		return fmt.Errorf("commit %d ticks (rolled back in memory): %w", len(kept), err)
 	}
 	for _, a := range ch.Alerts {
 		e.log.InfoContext(ctx, "alert", "rule_id", a.RuleID, "user_id", a.UserID, "symbol", a.Symbol,
 			"triggered_at", a.TriggeredAt, "latency", a.DetectedAt.Sub(a.TriggeredAt))
 	}
 	return nil
+}
+
+// undo remembers the books and rule states a batch is about to change. It
+// copies a rule's state only the first time the batch touches it.
+type undo struct {
+	books  map[*book]bookState
+	states map[*watch]rule.State
+}
+
+type bookState struct {
+	lastTick time.Time
+	price    float64
+	hasPrice bool
+}
+
+func newUndo(books map[string]*book) *undo {
+	u := &undo{books: make(map[*book]bookState, len(books)), states: map[*watch]rule.State{}}
+	for _, b := range books {
+		u.books[b] = bookState{lastTick: b.lastTick, price: b.price, hasPrice: b.hasPrice}
+	}
+	return u
+}
+
+func (u *undo) save(w *watch) {
+	if _, ok := u.states[w]; !ok {
+		u.states[w] = w.state.Clone()
+	}
+}
+
+func (u *undo) restore() {
+	for b, s := range u.books {
+		b.lastTick, b.price, b.hasPrice = s.lastTick, s.price, s.hasPrice
+	}
+	for w, s := range u.states {
+		w.state = s
+	}
 }
 
 // lock returns the books for the ticks' symbols, each locked. Locks are taken

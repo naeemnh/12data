@@ -3,6 +3,7 @@ module github.com/naeemnh/12data
 go 1.27.5
 
 require (
+	github.com/coder/websocket v1.8.16
 	github.com/gin-gonic/gin v1.12.0
 	github.com/spf13/cobra v1.10.2
 	modernc.org/sqlite v1.64.0
