@@ -246,7 +246,7 @@ func (w *Worker) check(ctx context.Context, s string, now time.Time) (int, error
 	for _, r := range rules {
 		key := repository.Key{RuleID: r.ID, Symbol: s}
 		if st, ok := w.states[key]; ok {
-			states[key] = daily.State{State: st.State.Clone(), Date: st.Date}
+			states[key] = daily.State{State: st.Clone(), Date: st.Date}
 		}
 	}
 	w.mu.Unlock()
