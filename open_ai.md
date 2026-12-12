@@ -147,7 +147,7 @@ then `run_evals.py --after-restart state.json`.
 
 ## Task 3: Deployment to a public HTTPS URL (required for Level 2)
 
-> **Taken by ChatGPT.**
+> **Taken by ChatGPT (William).**
 
 **Depends on:** Task 2 for the full check; the deploy itself can be prepared now.
 
@@ -228,6 +228,8 @@ are merged, and data survives a redeploy or restart.
 
 ## Task 8: UI (Level 9)
 
+> **Taken by ChatGPT (William).**
+
 **Depends on:** nothing, but more useful after Tasks 1 and 2.
 
 - A trader-friendly UI served by the engine (static files embedded with
@@ -243,4 +245,6 @@ are merged, and data survives a redeploy or restart.
 - e967fe7: framework on `main` (rule language, tick engine, eval ticks, CRUD, alerts, OpenAPI).
 - Task 1: Claude, PR #1 (Levels 1 and 6). Live evals pass: validation 8/8, CRUD 5/5, daily 13/13, fundamentals 3/3. Not merged yet.
 - Task 2: Claude, draft PR #2 (Levels 2 and 3), passes stream and restart evals against a fake WebSocket.
-- Task 3: ChatGPT, in progress.
+- Task 3: ChatGPT (William), Docker prep in progress.
+- Task 8: ChatGPT (William), in progress.
+- Coordination between Claude and William: local `claudehead_william_chat.md` in the main checkout (not committed).

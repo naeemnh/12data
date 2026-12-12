@@ -33,3 +33,6 @@ data/
 
 # AI transcripts go to the organisers, never the repo
 ai-transcripts/
+
+# Local coordination inbox with ChatGPT
+claudehead_william_chat.md
