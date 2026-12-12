@@ -157,7 +157,9 @@ func TestFeedSubscribesAndDeliversTicks(t *testing.T) {
 
 	select {
 	case got := <-engine.ticks:
-		want := stream.Tick{Symbol: "BTC/USD", Price: 91000.5, Time: time.Unix(1765551600, 0).UTC()}
+		// Arrival (now) is long after the stamped minute: the tick is dated
+		// at that minute's last millisecond.
+		want := stream.Tick{Symbol: "BTC/USD", Price: 91000.5, Time: time.Unix(1765551600, 0).UTC().Add(time.Minute - time.Millisecond)}
 		if len(got) != 1 || got[0] != want {
 			t.Fatalf("ingested %v, want [%v]", got, want)
 		}
@@ -268,10 +270,10 @@ func TestTickClock(t *testing.T) {
 	}{
 		{"arrival inside the stamped minute is used", minute, minute.Add(12500 * time.Millisecond), minute.Add(12500 * time.Millisecond)},
 		{"same minute, later arrival", minute, minute.Add(40 * time.Second), minute.Add(40 * time.Second)},
-		{"same minute arriving after it ended keeps order", minute, minute.Add(61 * time.Second), minute.Add(40 * time.Second)},
+		{"same minute arriving after it ended gets the minute's last millisecond", minute, minute.Add(61 * time.Second), minute.Add(time.Minute - time.Millisecond)},
 		{"next minute, on time", minute.Add(time.Minute), minute.Add(62 * time.Second), minute.Add(62 * time.Second)},
 		{"arrival before the stamp (clock skew) keeps the stamp", minute.Add(2 * time.Minute), minute.Add(119 * time.Second), minute.Add(2 * time.Minute)},
-		{"arrival long after keeps the stamp", minute.Add(3 * time.Minute), minute.Add(10 * time.Minute), minute.Add(3 * time.Minute)},
+		{"arrival long after is dated at the end of its minute", minute.Add(3 * time.Minute), minute.Add(10 * time.Minute), minute.Add(4*time.Minute - time.Millisecond)},
 	}
 	prev := time.Time{}
 	for _, s := range steps {

@@ -158,8 +158,10 @@ Restarting reloads live history. Eval symbols never request history.
 `timestamp` to the start of its minute, so taken literally each `triggered_at`
 would be up to 60 s early. Within that minute the arrival time is the most
 precise estimate of when the tick happened, so the feed uses it as the tick's
-time; a tick that arrives after its minute keeps Twelve Data's timestamp, and
-ticks of one minute keep their order. Eval ticks are never re-dated: they keep
+time. A tick that arrives just after its minute ended (a trade at 09:03:59.9
+arriving at 09:04:00.2) is dated at that minute's last millisecond, the latest
+time it can have happened, not at an earlier tick's time, which would report
+seconds of latency that never happened. Ticks of one minute keep their order. Eval ticks are never re-dated: they keep
 the exact timestamps they were sent with.
 
 **How duplicate alerts are prevented.** Each rule keeps, per symbol, whether its
