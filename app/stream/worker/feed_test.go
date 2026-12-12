@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -215,4 +216,55 @@ func TestFeedHeartbeatsAndReconnects(t *testing.T) {
 	_ = second.Close(websocket.StatusGoingAway, "bye")
 	third := srv.accept(t)
 	expect(t, third, "subscribe")
+}
+
+func TestTickClock(t *testing.T) {
+	minute := time.Date(2026, 12, 12, 9, 3, 0, 0, time.UTC)
+	var c tickClock
+	steps := []struct {
+		name           string
+		stamp, arrival time.Time
+		want           time.Time
+	}{
+		{"arrival inside the stamped minute is used", minute, minute.Add(12500 * time.Millisecond), minute.Add(12500 * time.Millisecond)},
+		{"same minute, later arrival", minute, minute.Add(40 * time.Second), minute.Add(40 * time.Second)},
+		{"same minute arriving after it ended keeps order", minute, minute.Add(61 * time.Second), minute.Add(40 * time.Second)},
+		{"next minute, on time", minute.Add(time.Minute), minute.Add(62 * time.Second), minute.Add(62 * time.Second)},
+		{"arrival before the stamp (clock skew) keeps the stamp", minute.Add(2 * time.Minute), minute.Add(119 * time.Second), minute.Add(2 * time.Minute)},
+		{"arrival long after keeps the stamp", minute.Add(3 * time.Minute), minute.Add(10 * time.Minute), minute.Add(3 * time.Minute)},
+	}
+	prev := time.Time{}
+	for _, s := range steps {
+		got := c.at("BTC/USD", s.stamp, s.arrival)
+		if !got.Equal(s.want) {
+			t.Fatalf("%s: got %s, want %s", s.name, got, s.want)
+		}
+		if got.Before(prev) {
+			t.Fatalf("%s: %s goes back before %s", s.name, got, prev)
+		}
+		prev = got
+	}
+	// Symbols are independent.
+	if got := c.at("EUR/USD", minute, minute.Add(5*time.Second)); !got.Equal(minute.Add(5 * time.Second)) {
+		t.Fatalf("EUR/USD: got %s", got)
+	}
+}
+
+func TestFeedDatesTicksByArrivalWithinTheMinute(t *testing.T) {
+	srv := newFakeServer(t)
+	engine := newFakeEngine("BTC/USD")
+	stamp := time.Date(2026, 12, 12, 9, 3, 0, 0, time.UTC)
+	arrival := stamp.Add(12500 * time.Millisecond)
+	startFeed(t, srv, engine, func(f *Feed) { f.now = func() time.Time { return arrival } })
+	c := srv.accept(t)
+	expect(t, c, "subscribe")
+	send(t, c, `{"event":"price","symbol":"BTC/USD","price":91000.5,"timestamp":`+strconv.FormatInt(stamp.Unix(), 10)+`}`)
+	select {
+	case got := <-engine.ticks:
+		if len(got) != 1 || !got[0].Time.Equal(arrival) {
+			t.Fatalf("ingested %v, want time %s", got, arrival)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no tick reached the engine")
+	}
 }

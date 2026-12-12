@@ -47,6 +47,7 @@ type Feed struct {
 	minBackoff  time.Duration
 	maxBackoff  time.Duration
 	chunk       int // symbols per subscribe message
+	now         func() time.Time
 }
 
 // New returns a feed for the WebSocket endpoint at baseURL.
@@ -69,6 +70,7 @@ func New(baseURL, apiKey string, engine Engine, log *slog.Logger) (*Feed, error)
 		minBackoff:  time.Second,
 		maxBackoff:  15 * time.Second,
 		chunk:       100,
+		now:         time.Now,
 	}, nil
 }
 
@@ -213,6 +215,7 @@ type message struct {
 // waits longer than readTimeout ends the connection, so a silent server is
 // detected even though heartbeats are still being sent.
 func (f *Feed) read(ctx context.Context, conn *websocket.Conn, subs *subscriptions, ticks chan<- stream.Tick) error {
+	clock := tickClock{}
 	for {
 		readCtx, cancel := context.WithTimeout(ctx, f.readTimeout)
 		_, data, err := conn.Read(readCtx)
@@ -231,7 +234,8 @@ func (f *Feed) read(ctx context.Context, conn *websocket.Conn, subs *subscriptio
 				f.log.DebugContext(ctx, "feed: price event without price or timestamp", "data", string(data))
 				continue
 			}
-			at := time.UnixMilli(int64(m.Timestamp * 1000)).UTC()
+			stamp := time.UnixMilli(int64(m.Timestamp * 1000)).UTC()
+			at := clock.at(m.Symbol, stamp, f.now().UTC())
 			for _, symbol := range subs.lookup(m.Symbol) {
 				select {
 				case ticks <- stream.Tick{Symbol: symbol, Price: *m.Price, Time: at}:
@@ -248,6 +252,36 @@ func (f *Feed) read(ctx context.Context, conn *websocket.Conn, subs *subscriptio
 			f.log.InfoContext(ctx, "feed: unexpected event", "data", string(data))
 		}
 	}
+}
+
+// tickClock dates live ticks. Twelve Data floors a price event's timestamp
+// to the start of its minute, so within that minute the arrival time is the
+// most precise estimate of when the tick happened. A tick that arrives after
+// its minute keeps the server's timestamp.
+//
+// Arrival times only move forward, so this never reorders ticks of one
+// minute. The one case that needs care is a tick dated by arrival followed by
+// a later tick of the same minute that arrives after the minute ended: it is
+// given the previous tick's time instead of the start of the minute, so the
+// engine does not drop it as out of order.
+type tickClock struct {
+	last  map[string]time.Time // symbol → time given to its last tick
+	stamp map[string]time.Time // symbol → server timestamp of that tick
+}
+
+func (c *tickClock) at(symbol string, stamp, arrival time.Time) time.Time {
+	if c.last == nil {
+		c.last, c.stamp = map[string]time.Time{}, map[string]time.Time{}
+	}
+	at := stamp
+	if !arrival.Before(stamp) && arrival.Before(stamp.Add(time.Minute)) {
+		at = arrival
+	}
+	if c.stamp[symbol].Equal(stamp) && at.Before(c.last[symbol]) {
+		at = c.last[symbol]
+	}
+	c.last[symbol], c.stamp[symbol] = at, stamp
+	return at
 }
 
 // batch evaluates ticks in micro-batches: the first tick waits at most

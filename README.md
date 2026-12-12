@@ -109,6 +109,14 @@ Ticks are grouped for at most 50 ms (or 1000 ticks) and applied in one call,
 which keeps detection latency well under a second while sharing one SQLite
 transaction across a burst.
 
+**When a live tick happened.** Twelve Data floors every live price's
+`timestamp` to the start of its minute, so taken literally each `triggered_at`
+would be up to 60 s early. Within that minute the arrival time is the most
+precise estimate of when the tick happened, so the feed uses it as the tick's
+time; a tick that arrives after its minute keeps Twelve Data's timestamp, and
+ticks of one minute keep their order. Eval ticks are never re-dated: they keep
+the exact timestamps they were sent with.
+
 **How duplicate alerts are prevented.** Each rule keeps, per symbol, whether its
 condition was true last time (`State.Active`) and the previous values of its
 crossing comparisons. It fires only on a false→true edge. The alerts a batch of
