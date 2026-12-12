@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,6 +23,7 @@ import (
 	streamcontroller "github.com/naeemnh/12data/app/stream/controller"
 	streamrepository "github.com/naeemnh/12data/app/stream/repository"
 	streamservice "github.com/naeemnh/12data/app/stream/service"
+	streamworker "github.com/naeemnh/12data/app/stream/worker"
 	"github.com/naeemnh/12data/internal/config"
 	"github.com/naeemnh/12data/internal/database"
 	"github.com/naeemnh/12data/internal/server"
@@ -64,6 +66,22 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	log.Info("engine loaded", "rules", len(all), "symbols", len(engine.Symbols()))
+
+	feedCtx, stopFeed := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	defer func() {
+		stopFeed()
+		workers.Wait()
+	}()
+	if cfg.TwelveDataAPIKey == "" {
+		log.Warn("TWELVE_DATA_API_KEY is not set: the live feed is off, only eval ticks reach the engine")
+	} else {
+		feed, err := streamworker.New(streamworker.DefaultURL, cfg.TwelveDataAPIKey, engine, log)
+		if err != nil {
+			return err
+		}
+		workers.Go(func() { feed.Run(feedCtx) })
+	}
 
 	srv := &http.Server{
 		Addr: cfg.Addr,

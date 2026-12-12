@@ -1,0 +1,36 @@
+# Fly.io: `fly launch --no-deploy --copy-config --name <app>`, then
+#   fly volumes create engine_data --size 1 --region <region>
+#   fly secrets set TWELVE_DATA_API_KEY=... EVAL_TOKEN=...
+#   fly deploy
+app = "twelvedata-alert-engine"
+primary_region = "ams"
+
+[build]
+
+[env]
+  DB_PATH = "/data/engine.db"
+  PORT = "8080"
+
+# SQLite lives on the volume, so there is exactly one machine.
+[mounts]
+  source = "engine_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # The live feed must keep running with no HTTP traffic: never stop the machine.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

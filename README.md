@@ -21,6 +21,22 @@ go run . serve
 | `TWELVE_DATA_API_KEY` | (none) | Twelve Data REST and WebSocket key |
 | `LOG_LEVEL` | `info` | `debug` also logs every request |
 
+Without `TWELVE_DATA_API_KEY` the engine still serves the API and eval ticks,
+with the live feed off.
+
+### Deploy
+
+The [`Dockerfile`](Dockerfile) builds a static binary into a distroless image
+that runs `serve`; SQLite lives on a volume at `/data`. On Fly.io
+([`fly.toml`](fly.toml)) there is one machine that never auto-stops, since the
+feed must run without HTTP traffic:
+
+```bash
+fly volumes create engine_data --size 1
+fly secrets set TWELVE_DATA_API_KEY=... EVAL_TOKEN=...
+fly deploy
+```
+
 The API is described in [`/openapi.yaml`](internal/server/openapi.yaml).
 
 ```bash
@@ -32,8 +48,8 @@ go test -race ./...
 | Level | Status |
 | --- | --- |
 | 1. Daily data + backtest | done: price and any API indicator on closed daily candles, `all`/`any`, `GET .../backtest?days=N` |
-| 2. Stream (WebSocket) | engine and eval ticks done; WebSocket feed not started |
-| 3. Restart | rule state and alerts persist atomically; to verify with the stream |
+| 2. Stream (WebSocket) | done: live Twelve Data WebSocket feed, subscriptions follow rule changes, ticks evaluated in ≤50 ms micro-batches |
+| 3. Restart | done: rule state, alerts and per-symbol cursors commit in one transaction; the feed reconnects on start |
 | 4. Stream indicators | not started |
 | 5. Stream at scale | symbol index in place |
 | 6. Fundamentals | done in backtest: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true |
@@ -58,6 +74,7 @@ app/stream/              ticks and per-symbol engine state
   controller/            POST /eval/ticks
   service/               the engine: symbol index, evaluation, commit
   repository/            rule and symbol state
+  worker/                the live feed: Twelve Data WebSocket client
 internal/                config, database, server (router, middleware), httpx, id,
                          twelvedata (REST client, shared credit limiter)
 ```
@@ -72,9 +89,24 @@ Operands and operators each live in one registry
 [operator.go](app/rule/operator.go)); adding one does not touch anything else.
 
 **How rules are found for a tick.** The engine keeps a map from symbol to a
-`book` holding only the streaming rules that watch that symbol. A tick locks its
-symbol's book (which keeps that symbol's ticks in order), evaluates those rules
-and nothing else.
+`book` holding only the streaming rules that watch that symbol, keyed by rule
+ID. Creating or deleting a rule adds or removes it from its symbols' books
+(`Engine.Watch` / `Unwatch`), so the index is always current and a lookup is one
+map access. A tick locks its symbol's book (which keeps that symbol's ticks in
+order), evaluates those rules and nothing else: the cost of a tick grows with
+the rules on its symbol, not with the total number of rules.
+
+**How the live feed works.** [`app/stream/worker`](app/stream/worker/feed.go)
+holds one WebSocket connection to Twelve Data. It subscribes to every symbol
+in the index except `EVAL:` ones, and when a symbol gains its first rule or
+loses its last, the engine signals the feed (a coalescing channel, no polling),
+which sends only the difference as `subscribe` / `unsubscribe`. It sends a
+heartbeat every 10 s; if nothing arrives for 30 s, or the connection drops, it
+reconnects with backoff (1 s doubling to 15 s) and subscribes again. On start
+it connects immediately, so after a restart the stream is live in seconds.
+Ticks are grouped for at most 50 ms (or 1000 ticks) and applied in one call,
+which keeps detection latency well under a second while sharing one SQLite
+transaction across a burst.
 
 **How duplicate alerts are prevented.** Each rule keeps, per symbol, whether its
 condition was true last time (`State.Active`) and the previous values of its
@@ -90,9 +122,17 @@ symbol's closed daily candles through the same `Program.Evaluate` and
 one candle before the window, so a crossing on the window's first day counts.
 `field` values are the current ones, the same on every day of the window.
 
-**One path for every tick.** `POST /eval/ticks` and the live feed both call
-`Engine.Process`. A batch with an out-of-order tick is rejected before anything
-is applied.
+**One path for every tick.** `POST /eval/ticks` (`Engine.Process`) and the
+live feed (`Engine.Ingest`) run the same evaluation and commit code. They differ
+only in what happens to a tick older than its symbol's last one: an eval batch
+is rejected whole with `400` before anything is applied, while the feed drops
+just that late tick (logged at debug) so it cannot hold back the ticks around
+it.
+
+**If saving fails.** Evaluation updates rule state in memory, so before a batch
+the engine notes what it is about to change. If the transaction fails, it puts
+that back: memory never runs ahead of the database, and the next tick is
+evaluated against what was saved, so no alert is silently lost.
 
 **How credits are spent.** Every REST call goes through one `twelvedata.Limiter`
 shared by the whole engine ([internal/twelvedata](internal/twelvedata)): at most

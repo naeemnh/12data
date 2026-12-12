@@ -168,3 +168,109 @@ func TestDeletedRuleStopsFiring(t *testing.T) {
 		t.Fatalf("second delete: want ErrNotFound, got %v", err)
 	}
 }
+
+func TestIngestDropsStaleTicksOnly(t *testing.T) {
+	s := start(t, filepath.Join(t.TempDir(), "engine.db"))
+	ctx := context.Background()
+	s.create(t, "u1", "BTC/USD", `{"left":{"price":{}},"op":"crosses_above","right":{"value":10}}`)
+
+	batch := []stream.Tick{
+		{Symbol: "BTC/USD", Price: 9, Time: t0.Add(time.Second)},
+		{Symbol: "BTC/USD", Price: 50, Time: t0}, // late: dropped, not a crossing
+		{Symbol: "BTC/USD", Price: 9.5, Time: t0.Add(2 * time.Second)},
+		{Symbol: "BTC/USD", Price: 11, Time: t0.Add(3 * time.Second)},
+	}
+	if err := s.engine.Ingest(ctx, batch); err != nil {
+		t.Fatalf("live batch with a late tick: %v", err)
+	}
+	if n := s.count(t, "u1"); n != 1 {
+		t.Fatalf("%d alerts, want 1: the late tick must be ignored, the crossing after it counted", n)
+	}
+	// Eval ticks keep the strict all-or-nothing rule.
+	var order *stream.OrderError
+	if err := s.engine.Process(ctx, batch); !errors.As(err, &order) {
+		t.Fatalf("Process: want OrderError, got %v", err)
+	}
+}
+
+// failingStore fails every commit while fail is set.
+type failingStore struct {
+	fail    bool
+	commits []stream.Changes
+}
+
+func (f *failingStore) Load(context.Context) (map[stream.StateKey]rule.State, map[string]time.Time, error) {
+	return nil, nil, nil
+}
+
+func (f *failingStore) Commit(_ context.Context, ch stream.Changes) error {
+	if f.fail {
+		return errors.New("disk full")
+	}
+	f.commits = append(f.commits, ch)
+	return nil
+}
+
+func TestFailedCommitLeavesMemoryAsSaved(t *testing.T) {
+	ctx := context.Background()
+	store := &failingStore{}
+	engine := service.New(store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r, err := rule.Build("r1", "u1", rule.Draft{Symbols: []string{"EVAL:A"},
+		Condition: json.RawMessage(`{"left":{"price":{}},"op":"gt","right":{"value":10}}`)}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine.Watch(r)
+
+	store.fail = true
+	if err := engine.Process(ctx, ticks("EVAL:A", 11)); err == nil {
+		t.Fatal("want the commit error")
+	}
+	// Had the engine kept Active=true in memory, this tick would not fire
+	// and the alert would be lost for good. The cursor must not have moved
+	// either, so the same timestamp is accepted again.
+	store.fail = false
+	if err := engine.Process(ctx, ticks("EVAL:A", 11)); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.commits) != 1 || len(store.commits[0].Alerts) != 1 {
+		t.Fatalf("commits %+v, want one commit with one alert", store.commits)
+	}
+}
+
+func TestSymbolsChangedSignalsNewAndGoneSymbols(t *testing.T) {
+	engine := service.New(&failingStore{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	build := func(id, symbol string) *rule.Rule {
+		r, err := rule.Build(id, "u1", rule.Draft{Symbols: []string{symbol},
+			Condition: json.RawMessage(`{"left":{"price":{}},"op":"gt","right":{"value":1}}`)}, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	signalled := func() bool {
+		select {
+		case <-engine.SymbolsChanged():
+			return true
+		default:
+			return false
+		}
+	}
+	a, b := build("r1", "BTC/USD"), build("r2", "BTC/USD")
+	engine.Watch(a)
+	if !signalled() {
+		t.Fatal("first rule on a symbol: no signal")
+	}
+	engine.Watch(b)
+	if signalled() {
+		t.Fatal("second rule on the same symbol: symbols did not change")
+	}
+	engine.Unwatch(a)
+	if signalled() {
+		t.Fatal("symbol still watched by r2")
+	}
+	engine.Unwatch(b)
+	if !signalled() || len(engine.Symbols()) != 0 {
+		t.Fatal("last rule gone: want a signal and no symbols")
+	}
+}
