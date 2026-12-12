@@ -4,10 +4,12 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/url"
 	"slices"
@@ -103,9 +105,16 @@ func (f *Feed) Run(ctx context.Context) {
 // session runs one connection until it fails or ctx ends.
 func (f *Feed) session(ctx context.Context, ticks chan<- stream.Tick) error {
 	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	conn, _, err := websocket.Dial(dialCtx, f.url, nil)
+	conn, resp, err := websocket.Dial(dialCtx, f.url, nil)
 	cancel()
 	if err != nil {
+		// The server explains a refused handshake (bad key, plan limits) in
+		// the body of a plain HTTP response.
+		if resp != nil && resp.Body != nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			_ = resp.Body.Close()
+			return fmt.Errorf("dial: %w: %s", err, bytes.TrimSpace(body))
+		}
 		return fmt.Errorf("dial: %w", err)
 	}
 	defer func() { _ = conn.CloseNow() }()
