@@ -20,6 +20,7 @@ import (
 type Store interface {
 	Load(ctx context.Context) (map[stream.StateKey]rule.State, map[string]time.Time, error)
 	LoadFrames(context.Context) (map[string]stream.Frames, error)
+	LoadCandles(context.Context) (map[stream.HistoryKey][]stream.Candle, error)
 	Commit(ctx context.Context, ch stream.Changes) error
 }
 
@@ -67,6 +68,16 @@ type watch struct {
 	state rule.State
 }
 
+// keepHistory makes an EVAL: book build and keep candles for every history
+// interval: those symbols have no API history, so their ticks are their
+// history. Real symbols are warmed up from /time_series instead.
+func (b *book) keepHistory() {
+	if b.frames == nil {
+		b.frames = stream.Frames{}
+	}
+	b.frames.KeepHistory()
+}
+
 // book is the rule.Snapshot for its symbol's latest tick.
 func (b *book) Price() (float64, bool) { return b.price, b.hasPrice }
 
@@ -85,6 +96,20 @@ func (e *Engine) Load(ctx context.Context, rules []*rule.Rule) error {
 	if err != nil {
 		return fmt.Errorf("load stream frames: %w", err)
 	}
+	candles, err := e.store.LoadCandles(ctx)
+	if err != nil {
+		return fmt.Errorf("load eval candles: %w", err)
+	}
+	// EVAL: history first, so rules watched below are seeded from it.
+	e.mu.Lock()
+	for key, history := range candles {
+		b := e.bookLocked(key.Symbol)
+		b.keepHistory()
+		if f := b.frames[key.Interval]; f != nil {
+			f.History = history
+		}
+	}
+	e.mu.Unlock()
 	for _, r := range rules {
 		e.Watch(r)
 	}
@@ -100,6 +125,9 @@ func (e *Engine) Load(ctx context.Context, rules []*rule.Rule) error {
 	for symbol, t := range cursors {
 		b := e.bookLocked(symbol)
 		b.lastTick = t
+		if stream.IsEval(symbol) {
+			b.keepHistory()
+		}
 		b.frames.Restore(frames[symbol])
 	}
 	return nil
@@ -125,13 +153,22 @@ func (e *Engine) Watch(r *rule.Rule) {
 					b.frames = stream.Frames{}
 				}
 				live := !stream.IsEval(symbol)
+				if !live {
+					b.keepHistory()
+				}
+				// A new series waits for warm-up: from /time_series for a
+				// real symbol, from its own ticks for an EVAL: symbol.
 				for _, spec := range specs {
-					b.frames.Watch(spec, live)
+					b.frames.Watch(spec, true)
 				}
 				if live {
 					select {
 					case e.warmChanged <- struct{}{}:
 					default:
+					}
+				} else {
+					for _, spec := range specs {
+						b.frames.Seed(spec)
 					}
 				}
 			}
@@ -251,7 +288,12 @@ func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale boo
 	for _, t := range kept {
 		b := books[t.Symbol]
 		b.price, b.hasPrice, b.lastTick = t.Price, true, t.Time
-		b.frames.Advance(t)
+		if stream.IsEval(t.Symbol) {
+			b.keepHistory()
+		}
+		if closed := b.frames.Advance(t); len(closed) > 0 {
+			ch.Candles = append(ch.Candles, closed...)
+		}
 		for _, w := range b.watches {
 			undo.save(w)
 			out := w.rule.Program.Evaluate(b, &w.state)
@@ -272,7 +314,12 @@ func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale boo
 		}
 	}
 	for symbol, b := range books {
-		if len(b.frames) > 0 && stream.IsEval(symbol) {
+		// Open candles and indicator windows are saved only where a rule
+		// computes an indicator: rewriting the open candles of every EVAL:
+		// symbol each batch made burst commits ~20% slower. Closed candles
+		// are always saved (ch.Candles), so a restart loses at most the
+		// unfinished candle of a symbol without indicator rules.
+		if stream.IsEval(symbol) && b.frames.HasSeries() {
 			if ch.Frames == nil {
 				ch.Frames = map[string]stream.Frames{}
 			}
@@ -281,6 +328,14 @@ func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale boo
 	}
 	for key, w := range dirty {
 		ch.States[key] = w.state.Clone()
+	}
+	for _, c := range ch.Candles {
+		if h := books[c.Symbol].frames[c.Interval].History; len(h) == stream.HistoryCap {
+			if ch.HistoryFrom == nil {
+				ch.HistoryFrom = map[stream.HistoryKey]time.Time{}
+			}
+			ch.HistoryFrom[stream.HistoryKey{Symbol: c.Symbol, Interval: c.Interval}] = h[0].Start
+		}
 	}
 	if err := e.store.Commit(ctx, ch); err != nil {
 		undo.restore()

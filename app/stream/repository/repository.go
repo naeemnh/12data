@@ -95,6 +95,24 @@ func (r *Repository) Commit(ctx context.Context, ch stream.Changes) error {
 	if err := cursors.Flush(ctx); err != nil {
 		return fmt.Errorf("save symbol cursor: %w", err)
 	}
+	candles := database.NewWriteBatch(tx, `INSERT INTO eval_candles (symbol, interval, start, open, high, low, close) VALUES `,
+		` ON CONFLICT (symbol, interval, start) DO UPDATE SET open = excluded.open, high = excluded.high,
+		low = excluded.low, close = excluded.close`, 7, len(ch.Candles))
+	for _, c := range ch.Candles {
+		if err := candles.Add(ctx, c.Symbol, c.Interval, c.Candle.Start.UnixNano(),
+			c.Candle.Open, c.Candle.High, c.Candle.Low, c.Candle.Close); err != nil {
+			return fmt.Errorf("save eval candle: %w", err)
+		}
+	}
+	if err := candles.Flush(ctx); err != nil {
+		return fmt.Errorf("save eval candle: %w", err)
+	}
+	for key, from := range ch.HistoryFrom {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM eval_candles WHERE symbol = ? AND interval = ? AND start < ?`,
+			key.Symbol, key.Interval, from.UnixNano()); err != nil {
+			return fmt.Errorf("prune eval candles: %w", err)
+		}
+	}
 	for symbol, frames := range ch.Frames {
 		raw, err := json.Marshal(frames)
 		if err != nil {
@@ -144,6 +162,29 @@ func (r *Repository) LoadFrames(ctx context.Context) (map[string]stream.Frames, 
 			return nil, fmt.Errorf("frames %s: %w", symbol, err)
 		}
 		out[symbol] = frames
+	}
+	return out, rows.Err()
+}
+
+// LoadCandles returns the saved candle history of every EVAL: symbol by
+// interval, oldest first.
+func (r *Repository) LoadCandles(ctx context.Context) (map[stream.HistoryKey][]stream.Candle, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT symbol, interval, start, open, high, low, close
+		FROM eval_candles ORDER BY symbol, interval, start`)
+	if err != nil {
+		return nil, fmt.Errorf("query eval candles: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[stream.HistoryKey][]stream.Candle{}
+	for rows.Next() {
+		var key stream.HistoryKey
+		var start int64
+		var c stream.Candle
+		if err := rows.Scan(&key.Symbol, &key.Interval, &start, &c.Open, &c.High, &c.Low, &c.Close); err != nil {
+			return nil, err
+		}
+		c.Start = time.Unix(0, start).UTC()
+		out[key] = append(out[key], c)
 	}
 	return out, rows.Err()
 }

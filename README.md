@@ -152,7 +152,23 @@ Eval candles and indicator windows commit alongside alerts and cursors.
 Live indicators warm up in the background using the shared credit limiter.
 One `/time_series` request per symbol and interval supplies up to 5,000 bars
 for all pending series. Only closed bars preceding streamed candles are used.
-Restarting reloads live history. Eval symbols never request history.
+Restarting reloads live history.
+
+**`EVAL:` symbols are treated like real ones.** They have no API data, so
+the ticks posted to `/eval/ticks` are their history. From its first tick an
+`EVAL:` symbol builds `1min`, `5min` and `1h` candles, with or without a
+rule, and keeps the latest 500 closed candles per interval
+(`stream.HistoryCap`). A rule added later is seeded from that history through
+the same `Frame.Warm` path the `/time_series` warm-up uses: post 20 minutes of
+ticks, then create an `sma` with `time_period` 5 on `1min`, and it is ready
+on the rule's first tick. With fewer candles than its period an indicator
+stays not ready and its comparisons are false. Each closed candle is saved
+once to `eval_candles` in the tick transaction, and older rows are pruned
+there, so closed history survives `kill -9` and a failed commit rolls it back
+in memory too. A batch that closes no candle writes nothing extra. The
+unfinished candle is saved only for symbols with an indicator rule: saving it
+for every `EVAL:` symbol made burst commits about 20% slower, so a restart can
+lose the one unfinished candle of a symbol that no indicator uses yet.
 
 **When a live tick happened.** Twelve Data floors every live price's
 `timestamp` to the start of its minute, so taken literally each `triggered_at`
