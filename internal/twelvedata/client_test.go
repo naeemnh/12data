@@ -1,0 +1,90 @@
+package twelvedata
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestClientWaitsAfter429(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "apikey secret" {
+			t.Errorf("Authorization = %q", got)
+		}
+		if r.URL.Query().Has("apikey") {
+			t.Error("key leaked into the URL")
+		}
+		if calls.Add(1) == 1 {
+			// Twelve Data reports a spent budget as 200 with an error body.
+			_, _ = w.Write([]byte(`{"code":429,"message":"You have run out of API credits for the current minute.","status":"error"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","values":[]}`))
+	}))
+	defer srv.Close()
+
+	l, clock := newTestLimiter(100, time.Date(2026, 12, 12, 15, 0, 45, 0, time.UTC))
+	c := New(srv.URL, "secret", l)
+	if _, err := c.Get(context.Background(), "time_series", url.Values{"symbol": {"AAPL"}}); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2", calls.Load())
+	}
+	if len(clock.waits) != 1 || clock.waits[0] != 15*time.Second {
+		t.Fatalf("waits = %v, want to wait 15s for the next minute before retrying", clock.waits)
+	}
+}
+
+func TestClientHTTP429(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	l, clock := newTestLimiter(100, time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC))
+	_, err := New(srv.URL, "k", l).Get(context.Background(), "rsi", nil)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusTooManyRequests {
+		t.Fatalf("err = %v, want a 429 APIError after giving up", err)
+	}
+	if calls.Load() != maxAttempts || len(clock.waits) != maxAttempts-1 {
+		t.Fatalf("calls = %d, waits = %v", calls.Load(), clock.waits)
+	}
+}
+
+func TestClientErrorBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":404,"message":"symbol not found","status":"error"}`))
+	}))
+	defer srv.Close()
+	_, err := New(srv.URL, "k", NewLimiter(10)).TimeSeries(context.Background(), "NOPE", "1day", 10)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || !apiErr.NotFound() || apiErr.Message != "symbol not found" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTimeSeriesOldestFirst(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"meta":{"exchange_timezone":"America/New_York"},"values":[
+			{"datetime":"2026-12-11","close":"101.5"},{"datetime":"2026-12-10","close":"100"}],"status":"ok"}`))
+	}))
+	defer srv.Close()
+	s, err := New(srv.URL, "k", NewLimiter(10)).TimeSeries(context.Background(), "AAPL", "1day", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Timezone.String() != "America/New_York" || len(s.Candles) != 2 ||
+		s.Candles[0] != (Candle{"2026-12-10", 100}) || s.Candles[1] != (Candle{"2026-12-11", 101.5}) {
+		t.Fatalf("series = %+v", s)
+	}
+}

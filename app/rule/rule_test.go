@@ -101,3 +101,19 @@ func TestIndicatorKeyIsCanonical(t *testing.T) {
 		t.Fatalf("Key() = %q, want %q", a.Key(), want)
 	}
 }
+
+func TestProgramListsIndicatorsAndFields(t *testing.T) {
+	p, err := Compile([]byte(`{"all":[
+		{"left":{"indicator":{"name":"rsi","interval":"1day","time_period":14}},"op":"lt","right":{"value":30}},
+		{"left":{"price":{}},"op":"gt","right":{"indicator":{"name":"rsi","interval":"1day","time_period":14}}},
+		{"left":{"field":"earnings.earnings.0.eps_actual"},"op":"gt","right":{"field":"earnings.earnings.0.eps_estimate"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ind := p.Indicators(); len(ind) != 1 || ind[0].Key() != "rsi(1day,time_period=14)" {
+		t.Fatalf("Indicators() = %v, want rsi once", ind)
+	}
+	if f := p.Fields(); len(f) != 2 || f[0].Raw != "earnings.earnings.0.eps_actual" || f[1].Endpoint != "earnings" {
+		t.Fatalf("Fields() = %v", f)
+	}
+}
