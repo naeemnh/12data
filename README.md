@@ -5,8 +5,9 @@ A Go alert engine for the [Twelve Data](https://twelvedata.com) backend hackatho
 market events as rules; the engine watches the market and records exactly one
 alert per firing.
 
-**Public URL:** https://52-28-224-91.sslip.io (HTTPS; the API and the dashboard are served from its
-root). Live until December 19.
+**Public URL:** https://hackathon.naeemnh.com (HTTPS; the API and the
+dashboard are served from its root; live until December 19). The same
+engine also answers at https://52-28-224-91.sslip.io.
 
 ## Run
 
