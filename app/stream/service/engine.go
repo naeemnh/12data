@@ -286,11 +286,27 @@ func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale boo
 		undo.restore()
 		return fmt.Errorf("commit %d ticks (rolled back in memory): %w", len(kept), err)
 	}
-	for _, a := range ch.Alerts {
-		e.log.InfoContext(ctx, "alert", "rule_id", a.RuleID, "user_id", a.UserID, "symbol", a.Symbol,
-			"triggered_at", a.TriggeredAt, "latency", a.DetectedAt.Sub(a.TriggeredAt))
-	}
+	e.logAlerts(ctx, ch.Alerts)
 	return nil
+}
+
+// logAlerts limits Info output to one line per firing batch. Individual
+// alerts remain persisted and queryable, and are visible at Debug level.
+func (e *Engine) logAlerts(ctx context.Context, alerts []alert.Alert) {
+	if len(alerts) == 0 {
+		return
+	}
+	debug := e.log.Enabled(ctx, slog.LevelDebug)
+	maxLatency := alerts[0].DetectedAt.Sub(alerts[0].TriggeredAt)
+	for _, a := range alerts {
+		latency := a.DetectedAt.Sub(a.TriggeredAt)
+		maxLatency = max(maxLatency, latency)
+		if debug {
+			e.log.DebugContext(ctx, "alert", "rule_id", a.RuleID, "user_id", a.UserID, "symbol", a.Symbol,
+				"triggered_at", a.TriggeredAt, "latency", latency)
+		}
+	}
+	e.log.InfoContext(ctx, "alerts persisted", "count", len(alerts), "max_detection_latency", maxLatency)
 }
 
 // undo remembers the books and rule states a batch is about to change. It

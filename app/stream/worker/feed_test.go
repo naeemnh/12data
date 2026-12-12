@@ -193,6 +193,46 @@ func TestFeedBatchesTicks(t *testing.T) {
 	}
 }
 
+func TestFeedDrainsBoundedBacklogInOrder(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	engine := newFakeEngine("EUR/USD")
+	feed := &Feed{
+		engine: engine, log: slog.New(slog.DiscardHandler),
+		maxBatch: 2, batchWindow: 25 * time.Millisecond,
+	}
+	in := make(chan stream.Tick, 13)
+	for i := range cap(in) {
+		in <- stream.Tick{Symbol: "EUR/USD", Price: float64(i), Time: time.Unix(int64(i), 0)}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		feed.batch(ctx, in)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	seen := 0
+	for _, size := range []int{8, 5} {
+		select {
+		case got := <-engine.ticks:
+			if len(got) != size {
+				t.Fatalf("batch has %d ticks, want %d", len(got), size)
+			}
+			for _, tick := range got {
+				if tick.Symbol != "EUR/USD" || tick.Price != float64(seen) || tick.Time.Unix() != int64(seen) {
+					t.Fatalf("tick %d arrived out of order: %+v", seen, tick)
+				}
+				seen++
+			}
+		case <-time.After(time.Second):
+			t.Fatal("backlog did not reach the engine")
+		}
+	}
+}
+
 func TestFeedHeartbeatsAndReconnects(t *testing.T) {
 	srv := newFakeServer(t)
 	engine := newFakeEngine("BTC/USD")

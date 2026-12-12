@@ -309,6 +309,19 @@ func (f *Feed) batch(ctx context.Context, in <-chan stream.Tick) {
 			}
 		}
 		window.Stop()
+		if len(buf) == f.maxBatch {
+			// When caught up, never wait beyond the existing window. When
+			// behind, drain only an already-queued, bounded FIFO snapshot
+			// so one commit can persist more ticks without building a new queue.
+			for range min(len(in), 3*f.maxBatch) {
+				select {
+				case <-ctx.Done():
+					return
+				case t := <-in:
+					buf = append(buf, t)
+				}
+			}
+		}
 		if err := f.engine.Ingest(ctx, buf); err != nil && !errors.Is(err, context.Canceled) {
 			f.log.ErrorContext(ctx, "feed: ticks not applied", "ticks", len(buf), "err", err)
 		}
