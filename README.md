@@ -62,8 +62,8 @@ go test -race ./...
 | 3. Restart | done: rule state, alerts and per-symbol cursors commit in one transaction; the feed reconnects on start |
 | 4. Stream indicators | done: candles built from ticks (1min, 5min, 1h), SMA/EMA/RSI/MACD/BBANDS/ROC updated incrementally, warmed up from `/time_series`; values match Twelve Data's own indicator endpoints to their rounding on recorded bars ([parity test](app/stream/parity_test.go)) |
 | 5. Stream at scale | symbol index in place |
-| 6. Fundamentals | done: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true; in backtests and live daily rules |
-| 7. Credits under load | done: live daily rules checked once per closed candle per symbol, batch `time_series` (100 symbols a call), shared cache, one 610/min limiter that waits for the next minute on 429; usage at `GET /credits`. Not load-tested |
+| 6. Fundamentals | done: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true; passes the public fundamentals evals live. Live daily rules use the same evaluation (see row 7) |
+| 7. Credits under load | done: live daily rules checked once per closed candle per symbol, batch `time_series` (100 symbols a call), shared cache, one 610/min limiter that waits for the next minute on 429; usage at `GET /credits`. Firing once per new candle, including across a restart, is covered by tests with a fake clock; live, rules prime against real data (the public eval rules cost 32 credits in all). A live firing at a candle close was not observed before submission. Not load-tested |
 | 8. News and earnings | done: earnings through `field` (e.g. `earnings.earnings.0.surprise_prc`); `{"event": "news"}` rules fire once per new press release (`/press_releases`) |
 | 9. UI | nested rule builder, active rules, deletion, alert feed and daily backtesting |
 
