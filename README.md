@@ -190,7 +190,10 @@ retried hourly, at most three times a day.
 [`app/news/worker`](app/news/worker/worker.go) polls each symbol at most every
 5 minutes, using at most 60 credits a minute; the first poll only records what
 already exists. Seen item IDs are saved with the alerts in one transaction, so
-an item never fires twice, even across restarts.
+an item never fires twice, even across restarts. A symbol's news is what the
+API returns for it: Twelve Data has no `/news` endpoint, and `/press_releases`
+for a symbol includes broader market releases that mention it, not only the
+company's own. The engine takes that list as is.
 
 **How credits are spent.** Every REST call goes through one `twelvedata.Limiter`
 shared by the whole engine ([internal/twelvedata](internal/twelvedata)): at most
