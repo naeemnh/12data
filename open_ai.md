@@ -32,14 +32,14 @@ Read [README.md](README.md) for the design. In short:
 | `app/rule/{controller,service,repository}` | `POST/GET /users/{id}/rules`, `DELETE /users/{id}/rules/{rule_id}`. The service notifies `Watcher`s on create and delete. |
 | `app/alert/` | `GET /users/{id}/alerts?since=`; `InsertTx` saves alerts inside a caller's transaction. |
 | `app/stream/service/engine.go` | `Engine`: symbol → `book` of streaming rules. `Process(ctx, []stream.Tick)` locks the symbols, rejects out-of-order ticks (`*stream.OrderError`), evaluates, then commits alerts + rule state + symbol cursors in **one SQLite transaction**. `book` is the stream `Snapshot`; `Indicator` currently returns no value. |
-| `app/stream/controller/eval.go` | `POST /eval/ticks` (bearer `EVAL_TOKEN`, `EVAL:` symbols only, all-or-nothing). |
+| `app/stream/controller/eval.go` | `POST /eval/ticks` (public, no auth per the organisers' update; `EVAL:` symbols only, all-or-nothing). |
 | `internal/` | `config` (env), `database` (SQLite WAL + `schema.sql`), `server` (gin router, middleware, `openapi.yaml`), `httpx`, `id`. |
 | `cmd/` | cobra: `serve`. `main.go` only calls `cmd.Execute()`. |
 
 Run it:
 
 ```bash
-set -a; source .env; set +a     # TWELVE_DATA_API_KEY, EVAL_TOKEN
+set -a; source .env; set +a     # TWELVE_DATA_API_KEY
 go run . serve                  # :8080, data/engine.db
 python3 -I /path/to/hackathon-backend/evals/run_evals.py --url http://localhost:8080 --only validation,crud
 ```
