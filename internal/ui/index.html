@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alert desk · 12data</title>
+  <link rel="stylesheet" href="/ui/dashboard.css">
+  <script defer src="/ui/dashboard.js"></script>
+</head>
+<body>
+<header><div class="bar">
+  <strong><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#315be8"/><path d="M5 19h5l4-10 5 14 3-9h5" stroke="white" stroke-width="2.5" fill="none" stroke-linejoin="round"/></svg>12data</strong>
+  <form class="account">
+    <label for="user">Trader ID</label>
+    <input id="user" name="user" required pattern="[^/\\]+" autocomplete="off">
+    <button>Open</button>
+  </form>
+</div></header>
+<main>
+  <h1>Alert desk</h1>
+  <p>Managing rules for <b id="trader"></b></p>
+  <div class="layout">
+    <section>
+      <h2>New rule</h2>
+      <form id="builder">
+        <label>Symbols<input id="symbols" placeholder="AAPL, BTC/USD" required autocomplete="off"></label>
+        <label>Rule name <small>(optional)</small><input id="name" placeholder="Morning breakout" maxlength="200"></label>
+        <div id="conditions"></div>
+        <button class="primary" id="create">Create rule</button>
+        <div role="status" id="result"></div>
+      </form>
+    </section>
+    <div>
+      <section>
+        <div class="row"><h2>Active rules <span id="count"></span></h2><button id="refresh">Refresh</button></div>
+        <div id="rulesError" role="alert"></div>
+        <div id="rules">Loading rules…</div>
+      </section>
+      <section>
+        <div class="row"><h2>Fired alerts</h2><small id="status">Connecting…</small></div>
+        <div id="alerts" role="log"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<datalist id="fields">
+  <option value="statistics.valuations_metrics.trailing_pe">Trailing P/E</option>
+  <option value="earnings.earnings.0.surprise_prc">Latest earnings surprise (%)</option>
+</datalist>
+</body>
+</html>
