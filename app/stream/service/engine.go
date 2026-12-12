@@ -19,6 +19,7 @@ import (
 // Store persists what the engine needs to resume after a restart.
 type Store interface {
 	Load(ctx context.Context) (map[stream.StateKey]rule.State, map[string]time.Time, error)
+	LoadFrames(context.Context) (map[string]stream.Frames, error)
 	Commit(ctx context.Context, ch stream.Changes) error
 }
 
@@ -35,6 +36,7 @@ type Engine struct {
 	// symbolsChanged holds one pending signal when a symbol gained its first
 	// rule or lost its last one.
 	symbolsChanged chan struct{}
+	warmChanged    chan struct{}
 }
 
 // New returns an engine with no rules. Call Load before serving.
@@ -44,6 +46,7 @@ func New(store Store, log *slog.Logger) *Engine {
 		log:            log,
 		now:            time.Now,
 		books:          map[string]*book{},
+		warmChanged:    make(chan struct{}, 1),
 		symbolsChanged: make(chan struct{}, 1),
 	}
 }
@@ -55,6 +58,7 @@ type book struct {
 	lastTick time.Time
 	price    float64
 	hasPrice bool
+	frames   stream.Frames
 	watches  map[string]*watch // by rule ID
 }
 
@@ -66,8 +70,7 @@ type watch struct {
 // book is the rule.Snapshot for its symbol's latest tick.
 func (b *book) Price() (float64, bool) { return b.price, b.hasPrice }
 
-// Indicator has no values yet: stream indicators are not computed.
-func (b *book) Indicator(rule.IndicatorSpec) (float64, bool) { return 0, false }
+func (b *book) Indicator(spec rule.IndicatorSpec) (float64, bool) { return b.frames.Value(spec) }
 
 // Field is never available on the stream: fields belong to daily rules.
 func (b *book) Field(rule.FieldPath) (float64, bool) { return 0, false }
@@ -77,6 +80,10 @@ func (e *Engine) Load(ctx context.Context, rules []*rule.Rule) error {
 	states, cursors, err := e.store.Load(ctx)
 	if err != nil {
 		return fmt.Errorf("load stream state: %w", err)
+	}
+	frames, err := e.store.LoadFrames(ctx)
+	if err != nil {
+		return fmt.Errorf("load stream frames: %w", err)
 	}
 	for _, r := range rules {
 		e.Watch(r)
@@ -91,7 +98,9 @@ func (e *Engine) Load(ctx context.Context, rules []*rule.Rule) error {
 		}
 	}
 	for symbol, t := range cursors {
-		e.bookLocked(symbol).lastTick = t
+		b := e.bookLocked(symbol)
+		b.lastTick = t
+		b.frames.Restore(frames[symbol])
 	}
 	return nil
 }
@@ -102,13 +111,31 @@ func (e *Engine) Watch(r *rule.Rule) {
 	if !r.Program.Streaming() {
 		return
 	}
+	specs := r.Program.Indicators()
 	for _, symbol := range r.Symbols {
 		e.mu.Lock()
 		b := e.bookLocked(symbol)
 		e.mu.Unlock()
 		b.mu.Lock()
 		first := len(b.watches) == 0
-		b.watches[r.ID] = &watch{rule: r}
+		if _, exists := b.watches[r.ID]; !exists {
+			b.watches[r.ID] = &watch{rule: r}
+			if len(specs) > 0 {
+				if b.frames == nil {
+					b.frames = stream.Frames{}
+				}
+				live := !stream.IsEval(symbol)
+				for _, spec := range specs {
+					b.frames.Watch(spec, live)
+				}
+				if live {
+					select {
+					case e.warmChanged <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
 		b.mu.Unlock()
 		if first {
 			e.notifySymbols()
@@ -127,7 +154,12 @@ func (e *Engine) Unwatch(r *rule.Rule) {
 		}
 		b.mu.Lock()
 		_, had := b.watches[r.ID]
-		delete(b.watches, r.ID)
+		if had {
+			for _, spec := range b.watches[r.ID].rule.Program.Indicators() {
+				b.frames.Unwatch(spec)
+			}
+			delete(b.watches, r.ID)
+		}
 		gone := had && len(b.watches) == 0
 		b.mu.Unlock()
 		if gone {
@@ -219,6 +251,7 @@ func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale boo
 	for _, t := range kept {
 		b := books[t.Symbol]
 		b.price, b.hasPrice, b.lastTick = t.Price, true, t.Time
+		b.frames.Advance(t)
 		for _, w := range b.watches {
 			undo.save(w)
 			out := w.rule.Program.Evaluate(b, &w.state)
@@ -236,6 +269,14 @@ func (e *Engine) process(ctx context.Context, ticks []stream.Tick, dropStale boo
 			if out.Dirty {
 				dirty[stream.StateKey{RuleID: w.rule.ID, Symbol: t.Symbol}] = w
 			}
+		}
+	}
+	for symbol, b := range books {
+		if len(b.frames) > 0 && stream.IsEval(symbol) {
+			if ch.Frames == nil {
+				ch.Frames = map[string]stream.Frames{}
+			}
+			ch.Frames[symbol] = b.frames
 		}
 	}
 	for key, w := range dirty {
@@ -260,6 +301,7 @@ type undo struct {
 }
 
 type bookState struct {
+	frames   stream.Frames
 	lastTick time.Time
 	price    float64
 	hasPrice bool
@@ -268,7 +310,7 @@ type bookState struct {
 func newUndo(books map[string]*book) *undo {
 	u := &undo{books: make(map[*book]bookState, len(books)), states: map[*watch]rule.State{}}
 	for _, b := range books {
-		u.books[b] = bookState{lastTick: b.lastTick, price: b.price, hasPrice: b.hasPrice}
+		u.books[b] = bookState{frames: b.frames.Clone(), lastTick: b.lastTick, price: b.price, hasPrice: b.hasPrice}
 	}
 	return u
 }
@@ -281,6 +323,7 @@ func (u *undo) save(w *watch) {
 
 func (u *undo) restore() {
 	for b, s := range u.books {
+		b.frames = s.frames
 		b.lastTick, b.price, b.hasPrice = s.lastTick, s.price, s.hasPrice
 	}
 	for w, s := range u.states {

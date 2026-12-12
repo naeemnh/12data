@@ -111,5 +111,37 @@ func (r *Repository) Commit(ctx context.Context, ch stream.Changes) error {
 			}
 		}
 	}
+	for symbol, frames := range ch.Frames {
+		raw, err := json.Marshal(frames)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO stream_frames(symbol,frames) VALUES (?,?)
+ ON CONFLICT(symbol) DO UPDATE SET frames=excluded.frames`, symbol, string(raw)); err != nil {
+			return fmt.Errorf("save frames: %w", err)
+		}
+	}
 	return tx.Commit()
+}
+
+func (r *Repository) LoadFrames(ctx context.Context) (map[string]stream.Frames, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT symbol, frames FROM stream_frames")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]stream.Frames{}
+	for rows.Next() {
+		var symbol string
+		var raw []byte
+		if err := rows.Scan(&symbol, &raw); err != nil {
+			return nil, err
+		}
+		var frames stream.Frames
+		if err := json.Unmarshal(raw, &frames); err != nil {
+			return nil, fmt.Errorf("frames %s: %w", symbol, err)
+		}
+		out[symbol] = frames
+	}
+	return out, rows.Err()
 }

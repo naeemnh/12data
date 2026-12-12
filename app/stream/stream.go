@@ -35,6 +35,7 @@ type StateKey struct {
 // transaction, so an alert is never stored without the state that prevents
 // it from firing again, and vice versa.
 type Changes struct {
+	Frames  map[string]Frames
 	Alerts  []alert.Alert
 	States  map[StateKey]rule.State
 	Cursors map[string]time.Time // symbol → time of its last tick

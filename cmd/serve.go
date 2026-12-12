@@ -80,6 +80,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		if err != nil {
 			return err
 		}
+		workers.Go(func() { engine.RunWarmup(feedCtx, api) })
 		workers.Go(func() { feed.Run(feedCtx) })
 	}
 

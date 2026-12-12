@@ -58,7 +58,7 @@ go test -race ./...
 | 1. Daily data + backtest | done: price and any API indicator on closed daily candles, `all`/`any`, `GET .../backtest?days=N` |
 | 2. Stream (WebSocket) | done: live Twelve Data WebSocket feed, subscriptions follow rule changes, ticks evaluated in ≤50 ms micro-batches |
 | 3. Restart | done: rule state, alerts and per-symbol cursors commit in one transaction; the feed reconnects on start |
-| 4. Stream indicators | not started |
+| 4. Stream indicators | implemented and tested offline on closed 1min, 5min and 1h candles. Live API parity remains unverified |
 | 5. Stream at scale | symbol index in place |
 | 6. Fundamentals | done in backtest: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true |
 | 7. Credits under load | groundwork: one shared limiter (610/min), wait-for-next-minute on 429, per-symbol response cache; no scheduled daily evaluation yet |
@@ -115,6 +115,18 @@ it connects immediately, so after a restart the stream is live in seconds.
 Ticks are grouped for at most 50 ms (or 1000 ticks) and applied in one call,
 which keeps detection latency well under a second while sharing one SQLite
 transaction across a burst.
+
+**Stream indicators.** The first tick in a new UTC bucket closes the previous
+OHLC candle. Empty buckets are skipped. Before evaluating that tick the book
+updates each distinct SMA, EMA, RSI, MACD, Bollinger Bands or ROC series once.
+Price still reads the incoming tick. Use `output` to select `macd`,
+`macd_signal`, `macd_hist`, `upper_band`, `middle_band` or `lower_band`.
+Eval candles and indicator windows commit alongside alerts and cursors.
+
+Live indicators warm up in the background using the shared credit limiter.
+One `/time_series` request per symbol and interval supplies up to 5,000 bars
+for all pending series. Only closed bars preceding streamed candles are used.
+Restarting reloads live history. Eval symbols never request history.
 
 **When a live tick happened.** Twelve Data floors every live price's
 `timestamp` to the start of its minute, so taken literally each `triggered_at`

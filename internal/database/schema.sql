@@ -36,3 +36,9 @@ CREATE TABLE IF NOT EXISTS symbol_state (
     symbol       TEXT PRIMARY KEY,
     last_tick_at INTEGER NOT NULL
 );
+
+-- Open candles and running indicators share the tick transaction.
+CREATE TABLE IF NOT EXISTS stream_frames (
+    symbol TEXT PRIMARY KEY,
+    frames TEXT NOT NULL
+);
