@@ -5,6 +5,9 @@ A Go alert engine for the [Twelve Data](https://twelvedata.com) backend hackatho
 market events as rules; the engine watches the market and records exactly one
 alert per firing.
 
+**Public URL:** _to be filled in by the deploy_ (HTTPS; the API and the
+dashboard are served from its root).
+
 ## Run
 
 ```bash
@@ -56,9 +59,9 @@ go test -race ./...
 | Level | Status |
 | --- | --- |
 | 1. Daily data + backtest | done: price and any API indicator on closed daily candles, `all`/`any`, `GET .../backtest?days=N` |
-| 2. Stream (WebSocket) | done: live Twelve Data WebSocket feed, subscriptions follow rule changes, ticks evaluated in ≤50 ms micro-batches |
+| 2. Stream (WebSocket) | done: live Twelve Data WebSocket feed, subscriptions follow rule changes, ticks evaluated in ≤50 ms micro-batches (~50 ms detection latency on the live feed) |
 | 3. Restart | done: rule state, alerts and per-symbol cursors commit in one transaction; the feed reconnects on start |
-| 4. Stream indicators | implemented and tested offline on closed 1min, 5min and 1h candles. Live API parity remains unverified |
+| 4. Stream indicators | done: candles built from ticks (1min, 5min, 1h), SMA/EMA/RSI/MACD/BBANDS/ROC updated incrementally, warmed up from `/time_series`; values match Twelve Data's own indicator endpoints to their rounding on recorded bars ([parity test](app/stream/parity_test.go)) |
 | 5. Stream at scale | symbol index in place |
 | 6. Fundamentals | done in backtest: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true |
 | 7. Credits under load | groundwork: one shared limiter (610/min), wait-for-next-minute on 429, per-symbol response cache; no scheduled daily evaluation yet |
@@ -84,7 +87,8 @@ app/stream/              ticks and per-symbol engine state
   repository/            rule and symbol state
   worker/                the live feed: Twelve Data WebSocket client
 internal/                config, database, server (router, middleware), httpx, id,
-                         twelvedata (REST client, shared credit limiter)
+                         twelvedata (REST client, shared credit limiter),
+                         ui (embedded dashboard)
 ```
 
 ## How it works
@@ -175,3 +179,13 @@ call per fundamentals endpoint, whatever the number of rules or comparisons.
 Candles and indicators are kept until the next full hour; fundamentals until
 the next UTC midnight, so they are never older than a day. Request sizes are
 rounded up to 50 rows, so a 20-day and a 30-day backtest share one call.
+
+The live stream spends almost no REST credits. The WebSocket feed is one
+connection; subscribing and receiving ticks costs no REST credits (Twelve Data
+limits how many symbols a key may stream at once instead). The only REST calls
+the stream makes are for indicator warm-up: one `/time_series` call (up to
+5,000 rows) per symbol and interval when a new indicator series there needs
+history, shared by every series waiting at that moment, through the same
+limiter. A failed warm-up is retried after a minute, and a restart
+warms each symbol and interval once more. Price-only rules and `EVAL:` symbols
+never call REST.
