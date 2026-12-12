@@ -107,7 +107,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Handler: server.New(log,
 			rulecontroller.New(ruleSvc, log),
 			alertcontroller.New(alerts, log),
-			streamcontroller.NewEval(engine, log),
+			streamcontroller.New(engine, log),
 			dailycontroller.New(backtest, log),
 			creditcontroller.New(api.Usage),
 		),

@@ -8,13 +8,16 @@ import (
 	"github.com/naeemnh/12data/app/rule"
 )
 
+// Candle is one OHLC bar built from ticks.
 type Candle struct {
 	Start                  time.Time
 	Open, High, Low, Close float64
 }
 
+// Frames holds a symbol's candle frames, keyed by interval.
 type Frames map[string]*Frame
 
+// Frame is one interval's candle in progress and the indicators fed by it.
 type Frame struct {
 	Current Candle
 	Series  map[string]*Indicator
@@ -31,6 +34,10 @@ type Frame struct {
 
 // HistoryCap bounds the closed candles kept per EVAL: symbol and interval.
 const HistoryCap = 500
+
+// WarmupCandles is the most candles a warm-up asks Twelve Data for, and the
+// most live candles a frame queues while that request is in flight.
+const WarmupCandles = 5000
 
 // HistoryIntervals are the intervals an EVAL: symbol builds candles for from
 // its first tick, whether or not a rule uses them.
@@ -66,6 +73,7 @@ func (fs Frames) Seed(spec rule.IndicatorSpec) {
 	}
 }
 
+// Duration returns an interval's length, which must be a validated intraday interval.
 func Duration(interval string) time.Duration {
 	switch interval {
 	case "1min":
@@ -79,6 +87,8 @@ func Duration(interval string) time.Duration {
 	}
 }
 
+// Watch adds a reference to spec's indicator, creating it if needed. A live
+// indicator waits for a warm-up from Twelve Data before it is ready.
 func (fs Frames) Watch(spec rule.IndicatorSpec, live bool) {
 	f := fs[spec.Interval]
 	if f == nil {
@@ -94,6 +104,8 @@ func (fs Frames) Watch(spec rule.IndicatorSpec, live bool) {
 	f.Series[key].refs++
 }
 
+// Unwatch drops a reference to spec's indicator and removes it, and its
+// frame, once nothing uses them.
 func (fs Frames) Unwatch(spec rule.IndicatorSpec) {
 	f := fs[spec.Interval]
 	key := spec.Key()
@@ -107,6 +119,7 @@ func (fs Frames) Unwatch(spec rule.IndicatorSpec) {
 	}
 }
 
+// Value returns spec's current indicator value, if it is ready.
 func (fs Frames) Value(spec rule.IndicatorSpec) (float64, bool) {
 	if f := fs[spec.Interval]; f != nil {
 		if i := f.Series[spec.Key()]; i != nil && i.Ready {
@@ -134,7 +147,7 @@ func (fs Frames) Advance(t Tick) []ClosedCandle {
 			for _, i := range f.Series {
 				i.update(*c)
 			}
-			if f.NeedsWarmup() && len(f.waiting) < 5000 {
+			if f.NeedsWarmup() && len(f.waiting) < WarmupCandles {
 				f.waiting = append(f.waiting, *c)
 			}
 			if f.keep {
@@ -160,6 +173,7 @@ func (fs Frames) HasSeries() bool {
 	return false
 }
 
+// NeedsWarmup reports whether any indicator still waits for a warm-up.
 func (f *Frame) NeedsWarmup() bool {
 	for _, i := range f.Series {
 		if i.pending {
@@ -180,7 +194,7 @@ func (f *Frame) Warm(history []Candle) {
 		if !i.pending {
 			continue
 		}
-		if len(f.waiting) == 5000 {
+		if len(f.waiting) == WarmupCandles {
 			i.pending = false
 			continue
 		}
@@ -215,16 +229,17 @@ func (fs Frames) Restore(saved Frames) {
 	}
 }
 
+// Clone returns a copy that the engine can restore if a commit fails.
 func (fs Frames) Clone() Frames {
 	out := maps.Clone(fs)
 	for interval, f := range fs {
-		copy := *f
-		copy.waiting = slices.Clone(f.waiting)
-		copy.Series = maps.Clone(f.Series)
+		dup := *f
+		dup.waiting = slices.Clone(f.waiting)
+		dup.Series = maps.Clone(f.Series)
 		for key, i := range f.Series {
-			copy.Series[key] = i.clone()
+			dup.Series[key] = i.clone()
 		}
-		out[interval] = &copy
+		out[interval] = &dup
 	}
 	return out
 }

@@ -61,8 +61,16 @@ func (s *Service) Delete(ctx context.Context, userID, ruleID string) error {
 	if err != nil {
 		return err
 	}
+	// Unwatch first so no worker writes state back for a deleted rule. If the
+	// delete fails the rule is still stored, so it goes back to being watched.
 	for _, w := range s.watchers {
 		w.Unwatch(r)
 	}
-	return s.store.Delete(ctx, userID, ruleID)
+	if err := s.store.Delete(ctx, userID, ruleID); err != nil {
+		for _, w := range s.watchers {
+			w.Watch(r)
+		}
+		return err
+	}
+	return nil
 }

@@ -111,7 +111,12 @@ internal/                config, database, server (router, middleware), httpx, i
 fix (`condition.all[1].any[0].op: unknown operator "between"; use one of: ...`).
 Operands and operators each live in one registry
 (`operandKinds` in [operand.go](app/rule/operand.go), `operators` in
-[operator.go](app/rule/operator.go)); adding one does not touch anything else.
+[operator.go](app/rule/operator.go)). A new operator, or a new operand over
+data the engine already has, is added there and nowhere else. An operand that
+needs a new kind of market data also extends `rule.Snapshot` and the two places
+that fill it (the stream engine and the daily evaluator). A new stream
+indicator is still spread over `operand.go` and `app/stream/indicator.go`;
+one registry for indicators is the next step.
 
 **How rules are found for a tick.** The engine keeps a map from symbol to a
 `book` holding only the streaming rules that watch that symbol, keyed by rule
@@ -129,9 +134,10 @@ which sends only the difference as `subscribe` / `unsubscribe`. It sends a
 heartbeat every 10 s; if nothing arrives for 30 s, or the connection drops, it
 reconnects with backoff (1 s doubling to 15 s) and subscribes again. On start
 it connects immediately, so after a restart the stream is live in seconds.
-Ticks are grouped for at most 50 ms (or 1000 ticks) and applied in one call,
-which keeps detection latency well under a second while sharing one SQLite
-transaction across a burst.
+Ticks are grouped for at most 50 ms (or 1000 ticks) and applied in one call;
+when a full batch shows the feed is behind, up to 3000 already-queued ticks
+join it, so one batch holds at most 4000. This keeps detection latency well under a
+second while sharing one SQLite transaction across a burst.
 
 **Stream indicators.** The first tick in a new UTC bucket closes the previous
 OHLC candle. Empty buckets are skipped. Before evaluating that tick the book

@@ -144,6 +144,7 @@ func saveStates(ctx context.Context, tx *sql.Tx, states map[stream.StateKey]rule
 	return nil
 }
 
+// LoadFrames reads the saved candle frames of every symbol.
 func (r *Repository) LoadFrames(ctx context.Context) (map[string]stream.Frames, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT symbol, frames FROM stream_frames")
 	if err != nil {

@@ -218,11 +218,14 @@ func (e *Engine) notifySymbols() {
 }
 
 // Symbols returns every symbol with at least one streaming rule.
+// It copies the book map first so it never holds e.mu while waiting on a book
+// that is mid-commit.
 func (e *Engine) Symbols() []string {
 	e.mu.RLock()
-	defer e.mu.RUnlock()
+	books := maps.Clone(e.books)
+	e.mu.RUnlock()
 	var out []string
-	for symbol, b := range e.books {
+	for symbol, b := range books {
 		b.mu.Lock()
 		if len(b.watches) > 0 {
 			out = append(out, symbol)

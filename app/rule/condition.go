@@ -121,7 +121,7 @@ type comparison struct {
 func (p *Program) comparison(obj map[string]json.RawMessage, path string) (node, error) {
 	for k := range obj {
 		if k != "left" && k != "op" && k != "right" {
-			return nil, invalid(path, `unknown key %q; a condition is {"all": [...]}, {"any": [...]}, {"left": ..., "op": ..., "right": ...} or {"event": "news"}`, k)
+			return nil, invalid(path, `unknown key %q; a condition is {"all": [...]}, {"any": [...]}, {"left": ..., "op": ..., "right": ...} or {"event": "<kind>"} with kind one of: %s`, k, strings.Join(eventKinds, ", "))
 		}
 	}
 	for _, k := range []string{"left", "op", "right"} {

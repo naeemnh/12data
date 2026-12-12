@@ -19,7 +19,7 @@ import (
 )
 
 // Event is the rule event this worker handles: {"event": "news"}.
-const Event = "news"
+const Event = rule.EventNews
 
 const (
 	// pageSize is how many latest items one poll reads; the API rejects

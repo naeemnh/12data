@@ -32,7 +32,7 @@ type indicatorState struct {
 
 func period(spec rule.IndicatorSpec, key string, fallback int) int {
 	n, err := strconv.Atoi(spec.Params[key])
-	if err != nil || n < 1 || n > 1000 {
+	if err != nil || n < 1 || n > rule.MaxTimePeriod {
 		return fallback
 	}
 	return n
@@ -184,7 +184,7 @@ func (i *Indicator) macd(x float64) {
 }
 
 func (i *Indicator) clone() *Indicator {
-	copy := *i
-	copy.Window = slices.Clone(i.Window)
-	return &copy
+	dup := *i
+	dup.Window = slices.Clone(i.Window)
+	return &dup
 }

@@ -24,20 +24,20 @@ type Processor interface {
 	Process(ctx context.Context, ticks []stream.Tick) error
 }
 
-// EvalController handles POST /eval/ticks. The endpoint is public, as the
+// Controller handles POST /eval/ticks. The endpoint is public, as the
 // organisers require: they call it with no token.
-type EvalController struct {
+type Controller struct {
 	engine Processor
 	log    *slog.Logger
 }
 
-// NewEval returns a controller that feeds ticks to engine.
-func NewEval(engine Processor, log *slog.Logger) *EvalController {
-	return &EvalController{engine: engine, log: log}
+// New returns a controller that feeds ticks to engine.
+func New(engine Processor, log *slog.Logger) *Controller {
+	return &Controller{engine: engine, log: log}
 }
 
 // Register mounts the routes on r.
-func (ctl *EvalController) Register(r gin.IRouter) {
+func (ctl *Controller) Register(r gin.IRouter) {
 	r.POST("/eval/ticks", ctl.ticks)
 }
 
@@ -47,7 +47,7 @@ type tickJSON struct {
 	Timestamp string   `json:"timestamp"`
 }
 
-func (ctl *EvalController) ticks(c *gin.Context) {
+func (ctl *Controller) ticks(c *gin.Context) {
 	var req struct {
 		Ticks []tickJSON `json:"ticks"`
 	}

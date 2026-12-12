@@ -2,6 +2,7 @@ package rule
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -39,6 +40,9 @@ type Operand interface {
 
 type operandParser func(body json.RawMessage, path string) (Operand, error)
 
+// MaxTimePeriod is the largest time_period an indicator accepts.
+const MaxTimePeriod = 1000
+
 // operandKinds is the single place to add a new operand.
 var operandKinds = map[string]operandParser{
 	"value":     parseValue,
@@ -47,14 +51,7 @@ var operandKinds = map[string]operandParser{
 	"field":     parseField,
 }
 
-func operandNames() string {
-	names := make([]string, 0, len(operandKinds))
-	for n := range operandKinds {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	return strings.Join(names, ", ")
-}
+func operandNames() string { return strings.Join(slices.Sorted(maps.Keys(operandKinds)), ", ") }
 
 func parseOperand(raw json.RawMessage, path string) (Operand, error) {
 	obj, err := object(raw, path)
@@ -209,8 +206,8 @@ func parseIndicator(body json.RawMessage, path string) (Operand, error) {
 		}
 	}
 	if tp, ok := spec.Params["time_period"]; ok {
-		if n, err := strconv.Atoi(tp); err != nil || n < 1 || n > 1000 {
-			return nil, invalid(path+".time_period", "must be a whole number from 1 to 1000")
+		if n, err := strconv.Atoi(tp); err != nil || n < 1 || n > MaxTimePeriod {
+			return nil, invalid(path+".time_period", "must be a whole number from 1 to %d", MaxTimePeriod)
 		}
 	}
 	return indicator{spec: spec}, nil
