@@ -278,3 +278,7 @@ func TestSymbolsChangedSignalsNewAndGoneSymbols(t *testing.T) {
 func (f *failingStore) LoadFrames(context.Context) (map[string]stream.Frames, error) {
 	return nil, nil
 }
+
+func (f *failingStore) LoadCandles(context.Context) (map[stream.HistoryKey][]stream.Candle, error) {
+	return nil, nil
+}

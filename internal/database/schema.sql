@@ -42,3 +42,17 @@ CREATE TABLE IF NOT EXISTS stream_frames (
     symbol TEXT PRIMARY KEY,
     frames TEXT NOT NULL
 );
+
+-- Closed candles of EVAL: symbols, which have no API history: a rule added
+-- later is seeded from them. Rows are added as candles close, in the tick
+-- transaction, and at most stream.HistoryCap are kept per symbol and interval.
+CREATE TABLE IF NOT EXISTS eval_candles (
+    symbol   TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    start    INTEGER NOT NULL,
+    open     REAL NOT NULL,
+    high     REAL NOT NULL,
+    low      REAL NOT NULL,
+    close    REAL NOT NULL,
+    PRIMARY KEY (symbol, interval, start)
+) WITHOUT ROWID;
