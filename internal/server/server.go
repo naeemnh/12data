@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/naeemnh/12data/internal/httpx"
+	"github.com/naeemnh/12data/internal/ui"
 )
 
 //go:embed openapi.yaml
@@ -34,6 +35,7 @@ func New(log *slog.Logger, controllers ...Controller) *gin.Engine {
 	r.NoRoute(func(c *gin.Context) {
 		httpx.Error(c, http.StatusNotFound, "no such endpoint; see GET /openapi.yaml")
 	})
+	ui.Register(r)
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 	r.GET("/openapi.yaml", func(c *gin.Context) { c.Data(http.StatusOK, "application/yaml", openapi) })
 	for _, ctl := range controllers {

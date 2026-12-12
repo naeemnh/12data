@@ -13,6 +13,10 @@ set -a; source .env; set +a
 go run . serve
 ```
 
+Open [Alert desk](http://localhost:8080/) and enter a trader ID (default
+`demo`). The embedded dashboard needs no frontend build. It polls alerts
+every three seconds. Market data availability depends on the engine's feeds.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8080` | HTTP port |
@@ -56,7 +60,7 @@ go test -race ./...
 | 6. Fundamentals | done in backtest: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true |
 | 7. Credits under load | groundwork: one shared limiter (610/min), wait-for-next-minute on 429, per-symbol response cache; no scheduled daily evaluation yet |
 | 8. News and earnings | not started |
-| 9. UI | not started |
+| 9. UI | nested rule builder, active rules, deletion and alert feed ready. Backtesting awaits Task 1 |
 
 ## Layout
 
