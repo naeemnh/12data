@@ -11,7 +11,7 @@ dashboard are served from its root).
 ## Run
 
 ```bash
-cp .env.example .env   # fill in TWELVE_DATA_API_KEY and EVAL_TOKEN
+cp .env.example .env   # fill in TWELVE_DATA_API_KEY
 set -a; source .env; set +a
 go run . serve
 ```
@@ -27,7 +27,6 @@ unsupported in backtests.
 | --- | --- | --- |
 | `PORT` | `8080` | HTTP port |
 | `DB_PATH` | `data/engine.db` | SQLite file; all state lives here |
-| `EVAL_TOKEN` | (none) | Bearer token for `POST /eval/ticks`; without it that endpoint returns 401 |
 | `TWELVE_DATA_API_KEY` | (none) | Twelve Data REST and WebSocket key |
 | `TWELVE_DATA_WS_URL` | `wss://ws.twelvedata.com/v1/quotes/price` | WebSocket price endpoint |
 | `LOG_LEVEL` | `info` | `debug` also logs every request |
@@ -44,7 +43,7 @@ feed must run without HTTP traffic:
 
 ```bash
 fly volumes create engine_data --size 1
-fly secrets set TWELVE_DATA_API_KEY=... EVAL_TOKEN=...
+fly secrets set TWELVE_DATA_API_KEY=...
 fly deploy
 ```
 

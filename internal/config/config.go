@@ -11,7 +11,6 @@ import (
 type Config struct {
 	Addr             string
 	DBPath           string
-	EvalToken        string
 	TwelveDataAPIKey string
 	TwelveDataWSURL  string
 	LogLevel         slog.Level
@@ -22,7 +21,6 @@ func FromEnv() Config {
 	c := Config{
 		Addr:             ":" + env("PORT", "8080"),
 		DBPath:           env("DB_PATH", "data/engine.db"),
-		EvalToken:        os.Getenv("EVAL_TOKEN"),
 		TwelveDataAPIKey: os.Getenv("TWELVE_DATA_API_KEY"),
 		TwelveDataWSURL:  env("TWELVE_DATA_WS_URL", "wss://ws.twelvedata.com/v1/quotes/price"),
 	}

@@ -1,6 +1,6 @@
 # Fly.io: `fly launch --no-deploy --copy-config --name <app>`, then
 #   fly volumes create engine_data --size 1 --region <region>
-#   fly secrets set TWELVE_DATA_API_KEY=... EVAL_TOKEN=...
+#   fly secrets set TWELVE_DATA_API_KEY=...
 #   fly deploy
 app = "twelvedata-alert-engine"
 primary_region = "ams"

@@ -89,7 +89,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Handler: server.New(log,
 			rulecontroller.New(ruleSvc, log),
 			alertcontroller.New(alerts, log),
-			streamcontroller.NewEval(engine, cfg.EvalToken, log),
+			streamcontroller.NewEval(engine, log),
 			dailycontroller.New(backtest, log),
 		),
 		ReadHeaderTimeout: 10 * time.Second,

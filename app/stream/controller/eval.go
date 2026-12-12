@@ -3,7 +3,6 @@ package controller
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,34 +24,21 @@ type Processor interface {
 	Process(ctx context.Context, ticks []stream.Tick) error
 }
 
-// EvalController handles POST /eval/ticks.
+// EvalController handles POST /eval/ticks. The endpoint is public, as the
+// organisers require: they call it with no token.
 type EvalController struct {
 	engine Processor
-	token  string
 	log    *slog.Logger
 }
 
-// NewEval returns a controller that accepts requests bearing token.
-func NewEval(engine Processor, token string, log *slog.Logger) *EvalController {
-	return &EvalController{engine: engine, token: token, log: log}
+// NewEval returns a controller that feeds ticks to engine.
+func NewEval(engine Processor, log *slog.Logger) *EvalController {
+	return &EvalController{engine: engine, log: log}
 }
 
 // Register mounts the routes on r.
 func (ctl *EvalController) Register(r gin.IRouter) {
-	r.POST("/eval/ticks", ctl.authorize, ctl.ticks)
-}
-
-func (ctl *EvalController) authorize(c *gin.Context) {
-	if ctl.token == "" {
-		httpx.Error(c, http.StatusUnauthorized, "eval ticks are disabled: the engine has no EVAL_TOKEN configured")
-		return
-	}
-	want := "Bearer " + ctl.token
-	if subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte(want)) != 1 {
-		httpx.Error(c, http.StatusUnauthorized, "missing or wrong Authorization header: send Authorization: Bearer TOKEN with the eval token")
-		return
-	}
-	c.Next()
+	r.POST("/eval/ticks", ctl.ticks)
 }
 
 type tickJSON struct {
