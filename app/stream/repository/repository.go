@@ -11,6 +11,7 @@ import (
 	"github.com/naeemnh/12data/app/alert"
 	"github.com/naeemnh/12data/app/rule"
 	"github.com/naeemnh/12data/app/stream"
+	"github.com/naeemnh/12data/internal/database"
 )
 
 // AlertWriter saves alerts inside a transaction.
@@ -81,35 +82,18 @@ func (r *Repository) Commit(ctx context.Context, ch stream.Changes) error {
 	if err := r.alerts.InsertTx(ctx, tx, ch.Alerts); err != nil {
 		return err
 	}
-	if len(ch.States) > 0 {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO rule_state (rule_id, symbol, state) VALUES (?, ?, ?)
-			ON CONFLICT (rule_id, symbol) DO UPDATE SET state = excluded.state`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = stmt.Close() }()
-		for key, st := range ch.States {
-			raw, err := json.Marshal(st)
-			if err != nil {
-				return err
-			}
-			if _, err := stmt.ExecContext(ctx, key.RuleID, key.Symbol, string(raw)); err != nil {
-				return fmt.Errorf("save rule state: %w", err)
-			}
+	if err := saveStates(ctx, tx, ch.States); err != nil {
+		return err
+	}
+	cursors := database.NewWriteBatch(tx, `INSERT INTO symbol_state (symbol, last_tick_at) VALUES `,
+		` ON CONFLICT (symbol) DO UPDATE SET last_tick_at = excluded.last_tick_at`, 2, len(ch.Cursors))
+	for symbol, at := range ch.Cursors {
+		if err := cursors.Add(ctx, symbol, at.UnixNano()); err != nil {
+			return fmt.Errorf("save symbol cursor: %w", err)
 		}
 	}
-	if len(ch.Cursors) > 0 {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO symbol_state (symbol, last_tick_at) VALUES (?, ?)
-			ON CONFLICT (symbol) DO UPDATE SET last_tick_at = excluded.last_tick_at`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = stmt.Close() }()
-		for symbol, at := range ch.Cursors {
-			if _, err := stmt.ExecContext(ctx, symbol, at.UnixNano()); err != nil {
-				return fmt.Errorf("save symbol cursor: %w", err)
-			}
-		}
+	if err := cursors.Flush(ctx); err != nil {
+		return fmt.Errorf("save symbol cursor: %w", err)
 	}
 	for symbol, frames := range ch.Frames {
 		raw, err := json.Marshal(frames)
@@ -122,6 +106,24 @@ func (r *Repository) Commit(ctx context.Context, ch stream.Changes) error {
 		}
 	}
 	return tx.Commit()
+}
+
+func saveStates(ctx context.Context, tx *sql.Tx, states map[stream.StateKey]rule.State) error {
+	batch := database.NewWriteBatch(tx, `INSERT INTO rule_state (rule_id, symbol, state) VALUES `,
+		` ON CONFLICT (rule_id, symbol) DO UPDATE SET state = excluded.state`, 3, len(states))
+	for key, st := range states {
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		if err := batch.Add(ctx, key.RuleID, key.Symbol, string(raw)); err != nil {
+			return fmt.Errorf("save rule state: %w", err)
+		}
+	}
+	if err := batch.Flush(ctx); err != nil {
+		return fmt.Errorf("save rule state: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) LoadFrames(ctx context.Context) (map[string]stream.Frames, error) {

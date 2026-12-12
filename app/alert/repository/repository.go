@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/naeemnh/12data/app/alert"
+	"github.com/naeemnh/12data/internal/database"
 )
 
 // Repository reads and writes alerts.
@@ -23,22 +24,20 @@ func (r *Repository) InsertTx(ctx context.Context, tx *sql.Tx, alerts []alert.Al
 	if len(alerts) == 0 {
 		return nil
 	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO alerts
-		(alert_id, user_id, rule_id, symbol, triggered_at, detected_at, vals)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = stmt.Close() }()
+	batch := database.NewWriteBatch(tx, `INSERT INTO alerts
+		(alert_id, user_id, rule_id, symbol, triggered_at, detected_at, vals) VALUES `, "", 7, len(alerts))
 	for _, a := range alerts {
 		vals, err := json.Marshal(a.Values)
 		if err != nil {
 			return err
 		}
-		if _, err := stmt.ExecContext(ctx, a.ID, a.UserID, a.RuleID, a.Symbol,
+		if err := batch.Add(ctx, a.ID, a.UserID, a.RuleID, a.Symbol,
 			a.TriggeredAt.UnixNano(), a.DetectedAt.UnixNano(), string(vals)); err != nil {
 			return fmt.Errorf("insert alert: %w", err)
 		}
+	}
+	if err := batch.Flush(ctx); err != nil {
+		return fmt.Errorf("insert alert: %w", err)
 	}
 	return nil
 }
