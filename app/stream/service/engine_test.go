@@ -274,3 +274,7 @@ func TestSymbolsChangedSignalsNewAndGoneSymbols(t *testing.T) {
 		t.Fatal("last rule gone: want a signal and no symbols")
 	}
 }
+
+func (f *failingStore) LoadFrames(context.Context) (map[string]stream.Frames, error) {
+	return nil, nil
+}
