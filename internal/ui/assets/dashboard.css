@@ -9,8 +9,8 @@ main { padding-block: 36px }
 h1, h2, p { margin: 0 }
 h1 { font-size: 32px; letter-spacing: -1.2px }
 h2 { font-size: 19px; letter-spacing: -.5px }
-p, footer, small, .match { color: #576984 }
-small, footer { font-size: 13px; font-weight: 450 }
+p, small, .match { color: #576984 }
+small { font-size: 13px; font-weight: 450 }
 .layout { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px; align-items: start; margin-top: 26px }
 .layout > *, .comparison > *, .child > *, .row > * { min-width: 0 }
 section { border: 1px solid #dfe5ef; box-shadow: 0 3px 10px #17244705; border-radius: 16px; padding: 24px; overflow-wrap: anywhere }
@@ -43,8 +43,14 @@ button.remove:hover { background: #fff0f2 }
 #count { background: #eef3ff; padding: 2px 8px; border-radius: 20px; vertical-align: middle }
 .live { color: #097656; background: #e5f9f2; padding: 4px 10px; border-radius: 20px }
 #alerts, #rules { margin-top: 14px; max-height: 440px; overflow: auto }
-article, footer { border-top: 1px solid #e6ebf3; padding-top: 14px }
-article + article, footer { margin-top: 14px }
+article { border-top: 1px solid #e6ebf3; padding-top: 14px }
+article + article { margin-top: 14px }
+details { margin-top: 10px; font-size: 14px }
+summary { color: #2751cf; cursor: pointer; font-weight: 600 }
+.window { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 12px }
+.window input { display: block; width: 110px }
+details ol { list-style: none; padding: 0; margin: 0 }
+details li { padding: 10px 12px; margin-top: 6px; background: #f4f7fc; border-radius: 8px }
 article p { margin-top: 4px; font-size: 14px }
 .empty { text-align: center; font-size: 14px; padding: 28px 12px; background: #f7f9fc; border-radius: 10px }
 @container (width < 430px) {

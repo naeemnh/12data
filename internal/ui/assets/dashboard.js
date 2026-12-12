@@ -170,6 +170,42 @@ byID("builder").onsubmit = async event => {
   }
 };
 
+function alertValues(alert) {
+  return Object.entries(alert.values || {}).map(([k,v]) => k + " " + v).join(" · ");
+}
+
+function backtest(ruleID) {
+  const days = input("Trading days", "30", "number");
+  Object.assign(days, { min: 1, max: 1000, step: 1, value: 30 });
+  const run = element("button", "", "Run backtest");
+  const form = element("form", "window", element("label", "", "Trading days", days), run);
+  const status = element("p");
+  status.setAttribute("role", "status");
+  const results = element("ol");
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const n = days.valueAsNumber;
+    days.disabled = run.disabled = true;
+    status.textContent = "Checking closed daily candles…";
+    results.replaceChildren();
+    try {
+      const { alerts } = await request("/rules/" + encodeURIComponent(ruleID) + "/backtest?days=" + n);
+      const count = alerts.length;
+      status.textContent = (count || "No") + (count === 1 ? " trigger" : " triggers") +
+        " in the last " + n + (n === 1 ? " trading day." : " trading days.");
+      for (const alert of alerts) {
+        results.append(element("li", "", element("b", "", alert.symbol),
+          " · " + alert.triggered_at, element("p", "", alertValues(alert))));
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      days.disabled = run.disabled = false;
+    }
+  };
+  return element("details", "", element("summary", "", "Backtest"), form, status, results);
+}
+
 const names = new Map();
 let revision = 0;
 async function loadRules() {
@@ -197,7 +233,7 @@ async function loadRules() {
       }, "remove");
       const entry = element("article", "", element("div", "row", element("b", "", title), remove));
       if (rule.name) entry.append(element("strong", "symbols", rule.symbols.join(", ")));
-      entry.append(element("p", "", describe(rule.condition)));
+      entry.append(element("p", "", describe(rule.condition)), backtest(rule.rule_id));
       list.append(entry);
     }
     renderAlerts();
@@ -213,11 +249,10 @@ function renderAlerts() {
   list.replaceChildren();
   if (!alerts.size) list.append(element("p", "empty", "No alerts yet. New triggers will appear here."));
   for (const alert of Array.from(alerts.values()).reverse()) {
-    const values = Object.entries(alert.values || {}).map(([k,v]) => k + " " + v).join(" · ");
     list.append(element("article", "",
       element("div", "row", element("b", "symbols", alert.symbol),
         element("small", "", new Date(alert.triggered_at).toLocaleString())),
-      names.get(alert.rule_id) || alert.rule_id, element("p", "", values)));
+      names.get(alert.rule_id) || alert.rule_id, element("p", "", alertValues(alert))));
   }
 }
 

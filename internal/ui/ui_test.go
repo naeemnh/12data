@@ -19,7 +19,7 @@ func TestDashboardRoutes(t *testing.T) {
 		{"/", "text/html", "/ui/dashboard.js", 200},
 		{"/ui/dashboard.js", "javascript", "/alerts?since=", 200},
 		{"/ui/dashboard.css", "text/css", ".comparison", 200},
-		{"/users/demo/rules/test/backtest", "application/json", "no such endpoint", 404},
+		{"/ui/missing", "application/json", "no such endpoint", 404},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			rec := httptest.NewRecorder()

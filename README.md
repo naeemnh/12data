@@ -15,7 +15,10 @@ go run . serve
 
 Open [Alert desk](http://localhost:8080/) and enter a trader ID (default
 `demo`). The embedded dashboard needs no frontend build. It polls alerts
-every three seconds. Market data availability depends on the engine's feeds.
+every three seconds. Expand **Backtest** under an active rule, choose 1–1,000
+trading days (default 30) and click **Run backtest**. Results use closed daily
+candles and appear separately from live alerts. Intraday indicators are
+unsupported in backtests.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -60,7 +63,7 @@ go test -race ./...
 | 6. Fundamentals | done in backtest: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true |
 | 7. Credits under load | groundwork: one shared limiter (610/min), wait-for-next-minute on 429, per-symbol response cache; no scheduled daily evaluation yet |
 | 8. News and earnings | not started |
-| 9. UI | nested rule builder, active rules, deletion and alert feed ready. Backtesting awaits Task 1 |
+| 9. UI | nested rule builder, active rules, deletion, alert feed and daily backtesting |
 
 ## Layout
 
