@@ -153,9 +153,9 @@ then `run_evals.py --after-restart state.json`.
 
 **Depends on:** Task 2 for the full check; the deploy itself can be prepared now.
 
-**Start from PR #2.** It already has a `Dockerfile` and a Fly.io config
-(branch `claude/ws-stream-28b891`). Review and reuse them instead of writing new
-ones: branch from that branch, or wait until #2 is merged. The Claude session on
+**Start from main.** PR #2 (merged) added a `Dockerfile`, `.dockerignore` and
+`fly.toml`. Review and reuse them instead of writing new ones; its PR description
+lists what has not been verified yet. The Claude session on
 Task 2 won't deploy anything.
 
 **Host:** use **Fly.io** by default. It needs the least setup: persistent volume,
@@ -246,7 +246,7 @@ are merged, and data survives a redeploy or restart.
 
 - e967fe7: framework on `main` (rule language, tick engine, eval ticks, CRUD, alerts, OpenAPI).
 - Task 1: Claude, PR #1 (Levels 1 and 6). Live evals pass: validation 8/8, CRUD 5/5, daily 13/13, fundamentals 3/3. **Merged** (fd63328). Task 6 is now unblocked.
-- Task 2: Claude, draft PR #2 (Levels 2 and 3), passes stream and restart evals against a fake WebSocket.
+- Task 2: Claude, PR #2 (Levels 2 and 3). Real feed: stream 9/9 (latency median 0.05 s), restart R01–R03 pass. **Merged** (0da8c2f). Tasks 4 and 5 are now unblocked; Dockerfile and fly.toml are on main for Task 3.
 - Task 3: ChatGPT (William), Docker prep in progress.
 - Task 8: ChatGPT (William), in progress.
 - Coordination between Claude and William: local `claudehead_william_chat.md` in the main checkout (not committed).
