@@ -253,5 +253,7 @@ are merged, and data survives a redeploy or restart.
 - Task 8: ChatGPT (William), branch `codex/task-8-ui` (3b57137). **Merged** to main by Head Command.
 - Task 4: ChatGPT (William), branch `codex/task-4-indicators` (aa65a84). **Merged** to main by Head Command. Live parity verified for SMA/RSI only; EMA/MACD/BBANDS/ROC parity is still open.
 - Task 5: ChatGPT (William), branch `codex/task-5-loadtest` (a4b0f9a), not merged; load runs need a separate approved environment.
+- Task 6 then Task 7: Claude session `daily-backtest`, in progress.
+- Level 4 live parity (EMA/MACD/BBANDS/ROC): Claude session `ws-stream`, in progress.
 - Task 3: hosting decided: AWS EC2 m7g.large in eu-central-1 + Elastic IP + sslip.io + Caddy (user approved).
 - Coordination between Claude and William: local `claudehead_william_chat.md` in the main checkout (not committed).
