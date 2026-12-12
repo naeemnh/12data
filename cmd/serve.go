@@ -14,9 +14,12 @@ import (
 
 	alertcontroller "github.com/naeemnh/12data/app/alert/controller"
 	alertrepository "github.com/naeemnh/12data/app/alert/repository"
+	creditcontroller "github.com/naeemnh/12data/app/credit/controller"
 	dailycontroller "github.com/naeemnh/12data/app/daily/controller"
 	dailyrepository "github.com/naeemnh/12data/app/daily/repository"
 	dailyservice "github.com/naeemnh/12data/app/daily/service"
+	dailyworker "github.com/naeemnh/12data/app/daily/worker"
+	newsworker "github.com/naeemnh/12data/app/news/worker"
 	rulecontroller "github.com/naeemnh/12data/app/rule/controller"
 	rulerepository "github.com/naeemnh/12data/app/rule/repository"
 	ruleservice "github.com/naeemnh/12data/app/rule/service"
@@ -53,10 +56,17 @@ func serve(ctx context.Context, cfg config.Config) error {
 	alerts := alertrepository.New(db)
 	rules := rulerepository.New(db)
 	engine := streamservice.New(streamrepository.New(db, alerts), log)
-	ruleSvc := ruleservice.New(rules, engine)
-	// One limiter for every Twelve Data call the engine makes.
+	// One limiter for every Twelve Data call the engine makes, and one daily
+	// data source, so backtests and live daily rules share cached responses.
 	api := twelvedata.New(twelvedata.BaseURL, cfg.TwelveDataAPIKey, twelvedata.NewLimiter(twelvedata.CreditsPerMinute))
-	backtest := dailyservice.New(rules, dailyrepository.New(api))
+	dailySource := dailyrepository.New(api)
+	backtest := dailyservice.New(rules, dailySource)
+	offStream := dailyrepository.NewStore(db, alerts)
+	dailyRules := dailyworker.New(dailySource, offStream, api.Usage, log)
+	// News polls each symbol at most every 5 minutes, on at most 60 of the
+	// 610 credits a minute.
+	newsRules := newsworker.New(api, offStream, 5*time.Minute, 60, log)
+	ruleSvc := ruleservice.New(rules, engine, dailyRules, newsRules)
 
 	all, err := rules.All(ctx)
 	if err != nil {
@@ -64,6 +74,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	if err := engine.Load(ctx, all); err != nil {
 		return err
+	}
+	if err := dailyRules.Load(ctx, all); err != nil {
+		return fmt.Errorf("load daily rules: %w", err)
+	}
+	if err := newsRules.Load(ctx, all); err != nil {
+		return fmt.Errorf("load news rules: %w", err)
 	}
 	log.Info("engine loaded", "rules", len(all), "symbols", len(engine.Symbols()))
 
@@ -82,6 +98,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 		workers.Go(func() { engine.RunWarmup(feedCtx, api) })
 		workers.Go(func() { feed.Run(feedCtx) })
+		workers.Go(func() { dailyRules.Run(feedCtx) })
+		workers.Go(func() { newsRules.Run(feedCtx) })
 	}
 
 	srv := &http.Server{
@@ -91,6 +109,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			alertcontroller.New(alerts, log),
 			streamcontroller.NewEval(engine, log),
 			dailycontroller.New(backtest, log),
+			creditcontroller.New(api.Usage),
 		),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

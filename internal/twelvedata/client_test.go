@@ -88,3 +88,62 @@ func TestTimeSeriesOldestFirst(t *testing.T) {
 		t.Fatalf("series = %+v", s)
 	}
 }
+
+func TestTimeSeriesBatch(t *testing.T) {
+	var symbols string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		symbols = r.URL.Query().Get("symbol")
+		_, _ = w.Write([]byte(`{
+			"AAPL":{"meta":{"exchange_timezone":"America/New_York"},"values":[{"datetime":"2026-12-11","close":"338.65"}],"status":"ok"},
+			"BTC/USD":{"meta":{},"values":[{"datetime":"2026-12-12","close":"47668.28"}],"status":"ok"},
+			"NOPE":{"code":404,"message":"**symbol** not found: NOPE","status":"error"}}`))
+	}))
+	defer srv.Close()
+	l := NewLimiter(100)
+	series, errs, err := New(srv.URL, "k", l).TimeSeriesBatch(context.Background(), []string{"AAPL", "BTC/USD", "NOPE"}, "1day", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if symbols != "AAPL,BTC/USD,NOPE" {
+		t.Fatalf("symbol param = %q", symbols)
+	}
+	if series["AAPL"].Candles[0].Close != 338.65 || series["BTC/USD"].Timezone != time.UTC || len(series) != 2 {
+		t.Fatalf("series = %+v", series)
+	}
+	var apiErr *APIError
+	if !errors.As(errs["NOPE"], &apiErr) || !apiErr.NotFound() {
+		t.Fatalf("errs = %v", errs)
+	}
+	if got := l.Usage().Total; got != 3 {
+		t.Fatalf("credits = %d, want one per symbol", got)
+	}
+}
+
+func TestPressReleases(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("symbol") {
+		case "AAPL":
+			_, _ = w.Write([]byte(`{"pagination":{},"press_releases":[
+				{"id":"n2","datetime":"2026-12-03T14:57:00Z","title":"b"},
+				{"id":"","datetime":"2026-12-02T10:00:00Z","title":"no id"},
+				{"id":"n1","datetime":"2026-12-02T10:00:00Z","title":"a"}]}`))
+		case "SPY":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":404,"message":"not found","status":"error"}`))
+		default:
+			_, _ = w.Write([]byte(`{"code":400,"message":"There is an error in the query","status":"error"}`))
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "k", NewLimiter(10))
+	items, err := c.PressReleases(context.Background(), "AAPL", 10)
+	if err != nil || len(items) != 2 || items[0].ID != "n2" || !items[1].Time.Equal(time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("items = %+v, err = %v", items, err)
+	}
+	if items, err := c.PressReleases(context.Background(), "SPY", 10); err != nil || len(items) != 0 {
+		t.Fatalf("no news: items = %v, err = %v", items, err)
+	}
+	if _, err := c.PressReleases(context.Background(), "BAD", 10); err == nil {
+		t.Fatal("a rejected query must be an error, not an empty list")
+	}
+}

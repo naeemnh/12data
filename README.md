@@ -62,9 +62,9 @@ go test -race ./...
 | 3. Restart | done: rule state, alerts and per-symbol cursors commit in one transaction; the feed reconnects on start |
 | 4. Stream indicators | done: candles built from ticks (1min, 5min, 1h), SMA/EMA/RSI/MACD/BBANDS/ROC updated incrementally, warmed up from `/time_series`; values match Twelve Data's own indicator endpoints to their rounding on recorded bars ([parity test](app/stream/parity_test.go)) |
 | 5. Stream at scale | symbol index in place |
-| 6. Fundamentals | done in backtest: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true |
-| 7. Credits under load | groundwork: one shared limiter (610/min), wait-for-next-minute on 429, per-symbol response cache; no scheduled daily evaluation yet |
-| 8. News and earnings | not started |
+| 6. Fundamentals | done: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true; in backtests and live daily rules |
+| 7. Credits under load | done: live daily rules checked once per closed candle per symbol, batch `time_series` (100 symbols a call), shared cache, one 610/min limiter that waits for the next minute on 429; usage at `GET /credits`. Not load-tested |
+| 8. News and earnings | done: earnings through `field` (e.g. `earnings.earnings.0.surprise_prc`); `{"event": "news"}` rules fire once per new press release (`/press_releases`) |
 | 9. UI | nested rule builder, active rules, deletion, alert feed and daily backtesting |
 
 ## Layout
@@ -79,7 +79,11 @@ app/alert/               alert records
 app/daily/               daily rules on REST data
   controller/            GET .../backtest
   service/               the backtest: replays a rule candle by candle
-  repository/            daily candles, indicators, fundamentals; cached
+  worker/                live daily rules: once per closed candle
+  repository/            daily candles, indicators, fundamentals (cached);
+                         state of off-stream rules
+app/news/worker/         news rules: once per new press release
+app/credit/controller/   GET /credits
 app/stream/              ticks and per-symbol engine state
   controller/            POST /eval/ticks
   service/               the engine: symbol index, evaluation, commit
@@ -165,19 +169,53 @@ the engine notes what it is about to change. If the transaction fails, it puts
 that back: memory never runs ahead of the database, and the next tick is
 evaluated against what was saved, so no alert is silently lost.
 
+**Live daily rules.** [`app/daily/worker`](app/daily/worker/worker.go) owns
+every rule with daily operands (1day indicators, `field`). It keeps one
+schedule per symbol, not per rule: a symbol is checked just after midnight in
+its exchange's timezone, when the day's candle has closed. Due symbols are
+fetched together with batch `/time_series` calls; only a symbol whose new
+candle has arrived has its indicators and fields read, and each of its rules
+is evaluated once per new candle with the same `Program.Evaluate` and
+`rule.State` as the stream. Each rule's state, including the date of the last
+candle it saw, is saved in the same transaction as its alerts
+(`triggered_at` = the candle's date), so a restart neither repeats nor skips a
+candle. A new rule is primed on the candles before it existed and fires from
+the next close on, as a stream rule fires from the next tick. If the candle or
+its indicator values are not published yet (or it is a holiday), the symbol is
+retried hourly, at most three times a day.
+
+**News rules.** `{"event": "news"}` (registered in
+[`app/rule/event.go`](app/rule/event.go)) fires once per new press release from
+`/press_releases` for each of the rule's symbols.
+[`app/news/worker`](app/news/worker/worker.go) polls each symbol at most every
+5 minutes, using at most 60 credits a minute; the first poll only records what
+already exists. Seen item IDs are saved with the alerts in one transaction, so
+an item never fires twice, even across restarts.
+
 **How credits are spent.** Every REST call goes through one `twelvedata.Limiter`
 shared by the whole engine ([internal/twelvedata](internal/twelvedata)): at most
-610 calls per wall-clock minute, one credit each. When the minute's credits are
-used, callers wait for the next minute; when the API still answers `429` (as a
-status or in its error body), the limiter marks the minute spent and every
-caller waits for the next one instead of retrying at once. The daily data
-source ([app/daily/repository](app/daily/repository)) caches each response by
-symbol and series, so rules on one symbol share calls: a backtest costs one
-`/time_series` call per symbol, one call per distinct indicator series, and one
-call per fundamentals endpoint, whatever the number of rules or comparisons.
-Candles and indicators are kept until the next full hour; fundamentals until
-the next UTC midnight, so they are never older than a day. Request sizes are
-rounded up to 50 rows, so a 20-day and a 30-day backtest share one call.
+610 credits per wall-clock minute. A batch request takes one credit per symbol
+up front. When the minute's credits are used, callers wait for the next
+minute; when the API still answers `429` (as a status or in its error body),
+the limiter marks the minute spent and every caller waits for the next one
+instead of retrying at once. `GET /credits` shows credits spent this minute,
+last minute and in total, 429s seen and callers waiting, and every daily round
+logs them.
+
+What costs credits, deduplicated by symbol and endpoint
+([app/daily/repository](app/daily/repository) caches every response):
+
+- **Live daily rules:** per symbol per trading day, one share of a batch
+  `/time_series` call, one call per distinct indicator series on it, and one
+  call per fundamentals endpoint on it (cached until the next UTC midnight,
+  so never older than a day), however many rules and users share them. Weekends
+  and holidays add at most three cheap `/time_series` retries per symbol. With
+  3,000 symbols and two indicators each, a day costs about 9,000 credits,
+  about 15 minutes of the budget.
+- **Backtests:** the same calls, served from the cache when a live check or
+  another backtest made them in the last hour. Request sizes are rounded up to
+  50 rows, so 20-day and 30-day backtests share a call.
+- **News:** one call per symbol per poll, at most 60 a minute.
 
 The live stream spends almost no REST credits. The WebSocket feed is one
 connection; subscribing and receiving ticks costs no REST credits (Twelve Data

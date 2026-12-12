@@ -57,3 +57,17 @@ func (c *cache) get(key string, size int, now time.Time, expires time.Time, fetc
 	e.val, e.size, e.expires = v, size, expires
 	return v, nil
 }
+
+// put stores a value fetched elsewhere, such as by a batch request.
+func (c *cache) put(key string, size int, val any, expires time.Time) {
+	c.mu.Lock()
+	e, ok := c.entries[key]
+	if !ok {
+		e = &entry{}
+		c.entries[key] = e
+	}
+	c.mu.Unlock()
+	e.mu.Lock()
+	e.val, e.size, e.expires = val, size, expires
+	e.mu.Unlock()
+}

@@ -14,15 +14,20 @@ const (
 type Program struct {
 	root        node
 	comparisons []*comparison
-	daily       bool // uses daily-only operands
-	intraday    bool // uses intraday-only operands
+	daily       bool   // uses daily-only operands
+	intraday    bool   // uses intraday-only operands
+	event       string // an event rule, such as "news"; see event.go
 }
 
 // Streaming reports whether the rule is checked on every stream tick.
 func (p *Program) Streaming() bool { return !p.daily }
 
 // Backtestable reports whether the rule can run on daily candles.
-func (p *Program) Backtestable() bool { return !p.intraday }
+func (p *Program) Backtestable() bool { return !p.intraday && p.event == "" }
+
+// Event names the event an event rule fires on, or is empty for a condition
+// on market data.
+func (p *Program) Event() string { return p.event }
 
 // Compile parses and validates a condition.
 func Compile(raw json.RawMessage) (*Program, error) {
@@ -52,6 +57,9 @@ func (p *Program) node(raw json.RawMessage, path string, depth int) (node, error
 	}
 	_, hasAll := obj["all"]
 	_, hasAny := obj["any"]
+	if _, ok := obj["event"]; ok {
+		return p.eventNode(obj, path, depth)
+	}
 	switch {
 	case hasAll && hasAny:
 		return nil, invalid(path, `use either "all" or "any" in one object, not both`)
@@ -113,7 +121,7 @@ type comparison struct {
 func (p *Program) comparison(obj map[string]json.RawMessage, path string) (node, error) {
 	for k := range obj {
 		if k != "left" && k != "op" && k != "right" {
-			return nil, invalid(path, `unknown key %q; a condition is {"all": [...]}, {"any": [...]} or {"left": ..., "op": ..., "right": ...}`, k)
+			return nil, invalid(path, `unknown key %q; a condition is {"all": [...]}, {"any": [...]}, {"left": ..., "op": ..., "right": ...} or {"event": "news"}`, k)
 		}
 	}
 	for _, k := range []string{"left", "op", "right"} {

@@ -117,3 +117,22 @@ func TestProgramListsIndicatorsAndFields(t *testing.T) {
 		t.Fatalf("Fields() = %v", f)
 	}
 }
+
+func TestEventRule(t *testing.T) {
+	p, err := Compile([]byte(`{"event":"news"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Event() != "news" || p.Streaming() || p.Backtestable() {
+		t.Fatalf("event=%q streaming=%v backtestable=%v", p.Event(), p.Streaming(), p.Backtestable())
+	}
+	for body, want := range map[string]string{
+		`{"event":"rumours"}`:                  `condition.event: must be one of: news`,
+		`{"all":[{"event":"news"}]}`:           `must be the whole condition`,
+		`{"event":"news","left":{"price":{}}}`: `no other keys`,
+	} {
+		if _, err := Compile([]byte(body)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", body, err, want)
+		}
+	}
+}
