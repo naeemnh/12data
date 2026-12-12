@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -64,11 +65,17 @@ func New(base, key string, limiter *Limiter) *Client {
 // whether as an HTTP status or in the body, it waits for the next minute's
 // credits and tries again.
 func (c *Client) Get(ctx context.Context, endpoint string, params url.Values) (json.RawMessage, error) {
+	return c.getN(ctx, endpoint, params, 1)
+}
+
+// getN is Get for a request that costs credits credits, such as a batch
+// request with one credit per symbol.
+func (c *Client) getN(ctx context.Context, endpoint string, params url.Values, credits int) (json.RawMessage, error) {
 	u := c.base + "/" + url.PathEscape(endpoint) + "?" + params.Encode()
 	var err error
 	for range maxAttempts {
 		var body json.RawMessage
-		body, err = c.get(ctx, u)
+		body, err = c.get(ctx, u, credits)
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && apiErr.Code == http.StatusTooManyRequests {
 			c.limiter.Exhaust()
@@ -79,8 +86,11 @@ func (c *Client) Get(ctx context.Context, endpoint string, params url.Values) (j
 	return nil, err
 }
 
-func (c *Client) get(ctx context.Context, u string) (json.RawMessage, error) {
-	if err := c.limiter.Acquire(ctx); err != nil {
+// Usage reports the credits this client's limiter has handed out.
+func (c *Client) Usage() Usage { return c.limiter.Usage() }
+
+func (c *Client) get(ctx context.Context, u string, credits int) (json.RawMessage, error) {
+	if err := c.limiter.AcquireN(ctx, credits); err != nil {
 		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -136,6 +146,61 @@ func (c *Client) TimeSeries(ctx context.Context, symbol, interval string, size i
 	if err != nil {
 		return Series{}, err
 	}
+	return parseSeries(symbol, body)
+}
+
+// MaxBatch is the most symbols sent in one batch request.
+const MaxBatch = 100
+
+// TimeSeriesBatch fetches several symbols in one request (one credit per
+// symbol). A symbol the API rejects gets an *APIError in errs; err is for the
+// request as a whole.
+func (c *Client) TimeSeriesBatch(ctx context.Context, symbols []string, interval string, size int) (series map[string]Series, errs map[string]error, err error) {
+	if len(symbols) == 1 {
+		s, err := c.TimeSeries(ctx, symbols[0], interval, size)
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			return nil, map[string]error{symbols[0]: err}, nil
+		}
+		return map[string]Series{symbols[0]: s}, nil, err
+	}
+	params := url.Values{"symbol": {strings.Join(symbols, ",")}, "interval": {interval}, "outputsize": {strconv.Itoa(size)}}
+	body, err := c.getN(ctx, "time_series", params, len(symbols))
+	if err != nil {
+		return nil, nil, err
+	}
+	var parts map[string]json.RawMessage
+	if err := json.Unmarshal(body, &parts); err != nil {
+		return nil, nil, fmt.Errorf("time_series batch: %w", err)
+	}
+	series, errs = map[string]Series{}, map[string]error{}
+	for _, sym := range symbols {
+		part, ok := parts[sym]
+		if !ok {
+			errs[sym] = &APIError{Code: http.StatusNotFound, Message: "missing from the batch response"}
+			continue
+		}
+		var status struct {
+			Status  string `json:"status"`
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(part, &status)
+		if status.Status == "error" {
+			errs[sym] = &APIError{Code: status.Code, Message: status.Message}
+			continue
+		}
+		s, err := parseSeries(sym, part)
+		if err != nil {
+			errs[sym] = err
+			continue
+		}
+		series[sym] = s
+	}
+	return series, errs, nil
+}
+
+func parseSeries(symbol string, body []byte) (Series, error) {
 	var resp struct {
 		Meta struct {
 			ExchangeTimezone string `json:"exchange_timezone"`

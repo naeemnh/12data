@@ -27,6 +27,7 @@ const rowBucket = 50
 // API is the part of the Twelve Data client the source uses.
 type API interface {
 	TimeSeries(ctx context.Context, symbol, interval string, size int) (twelvedata.Series, error)
+	TimeSeriesBatch(ctx context.Context, symbols []string, interval string, size int) (map[string]twelvedata.Series, map[string]error, error)
 	Indicator(ctx context.Context, name, symbol, interval string, params map[string]string, size int) (map[string]map[string]float64, error)
 	Get(ctx context.Context, endpoint string, params url.Values) (json.RawMessage, error)
 }
@@ -44,25 +45,61 @@ func New(api API) *Source {
 }
 
 // Candles returns the last n closed daily candles of symbol, oldest first.
-// Today's candle is still open and is left out; a trading day is any day the
-// API has a candle for, so crypto and forex have one every calendar day.
 func (s *Source) Candles(ctx context.Context, symbol string, n int) ([]twelvedata.Candle, error) {
+	series, err := s.Daily(ctx, symbol, n)
+	return series.Candles, err
+}
+
+// Daily returns the last n closed daily candles of symbol with its exchange
+// timezone. Today's candle is still open and is left out; a trading day is
+// any day the API has a candle for, so crypto and forex have one every
+// calendar day.
+func (s *Source) Daily(ctx context.Context, symbol string, n int) (twelvedata.Series, error) {
 	now := s.now()
 	size := bucket(n + 1) // one more, in case today's open candle is in the response
-	v, err := s.cache.get("time_series|"+symbol, size, now, nextHour(now), func() (any, error) {
-		series, err := s.api.TimeSeries(ctx, symbol, rule.Daily, size)
-		if err != nil {
-			return nil, err
-		}
-		today := now.In(series.Timezone).Format(time.DateOnly)
-		closed := slices.DeleteFunc(series.Candles, func(c twelvedata.Candle) bool { return c.Date >= today })
-		return closed, nil
+	v, err := s.cache.get(seriesKey(symbol), size, now, nextHour(now), func() (any, error) {
+		return s.api.TimeSeries(ctx, symbol, rule.Daily, size)
 	})
 	if err != nil {
-		return nil, notFound("symbols", symbol, "daily candles", err)
+		return twelvedata.Series{}, notFound("symbols", symbol, "daily candles", err)
 	}
-	candles := v.([]twelvedata.Candle)
-	return candles[max(0, len(candles)-n):], nil
+	return closed(v.(twelvedata.Series), now, n), nil
+}
+
+// Prefetch refreshes the daily candles of many symbols with batch requests,
+// so that the Daily calls that follow are served from the cache. Symbols the
+// API rejects are returned in failed; they are not cached.
+func (s *Source) Prefetch(ctx context.Context, symbols []string, n int) (failed map[string]error, err error) {
+	now := s.now()
+	size := bucket(n + 1)
+	failed = map[string]error{}
+	for chunk := range slices.Chunk(symbols, twelvedata.MaxBatch) {
+		series, errs, err := s.api.TimeSeriesBatch(ctx, chunk, rule.Daily, size)
+		if err != nil {
+			return failed, err
+		}
+		for sym, ser := range series {
+			s.cache.put(seriesKey(sym), size, ser, nextHour(now))
+		}
+		for sym, e := range errs {
+			failed[sym] = notFound("symbols", sym, "daily candles", e)
+		}
+	}
+	return failed, nil
+}
+
+func seriesKey(symbol string) string { return "time_series|" + symbol }
+
+// closed drops candles that are not closed yet at now (today's, in the
+// exchange's timezone) and keeps the last n.
+func closed(series twelvedata.Series, now time.Time, n int) twelvedata.Series {
+	today := now.In(series.Timezone).Format(time.DateOnly)
+	end := len(series.Candles)
+	for end > 0 && series.Candles[end-1].Date >= today {
+		end--
+	}
+	series.Candles = series.Candles[max(0, end-n):end]
+	return series
 }
 
 // Indicator returns the values of spec for symbol over at least the last n

@@ -66,3 +66,23 @@ func TestLimiterHonoursContext(t *testing.T) {
 		t.Fatal("Acquire with a cancelled context and no credits left returned nil")
 	}
 }
+
+func TestLimiterAcquireNAndUsage(t *testing.T) {
+	start := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	l, clock := newTestLimiter(10, start)
+	ctx := context.Background()
+	if err := l.AcquireN(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.AcquireN(ctx, 5); err != nil { // 12 > 10: waits for the next minute
+		t.Fatal(err)
+	}
+	if len(clock.waits) != 1 {
+		t.Fatalf("waits = %v, want one", clock.waits)
+	}
+	l.Exhaust()
+	u := l.Usage()
+	if u.LastMinute != 7 || u.Total != 12 || u.RateLimited != 1 || u.ThisMinute != 10 || u.Waiting != 0 {
+		t.Fatalf("usage = %+v", u)
+	}
+}

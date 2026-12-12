@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/naeemnh/12data/app/daily"
 	"github.com/naeemnh/12data/app/rule"
 	"github.com/naeemnh/12data/internal/twelvedata"
 )
@@ -24,9 +25,8 @@ type Rules interface {
 
 // Source serves daily data; see app/daily/repository.
 type Source interface {
+	daily.Source
 	Candles(ctx context.Context, symbol string, n int) ([]twelvedata.Candle, error)
-	Indicator(ctx context.Context, symbol string, spec rule.IndicatorSpec, n int) (map[string]float64, error)
-	Field(ctx context.Context, symbol string, path rule.FieldPath) (float64, bool, error)
 }
 
 // Alert is one firing in a backtest.
@@ -100,56 +100,17 @@ func (s *Service) symbol(ctx context.Context, p *rule.Program, symbol string, da
 	if err != nil {
 		return nil, err
 	}
-	ind := map[string]map[string]float64{}
-	for _, spec := range p.Indicators() {
-		vals, err := s.source.Indicator(ctx, symbol, spec, n)
-		if err != nil {
-			return nil, err
-		}
-		ind[spec.Key()] = vals
+	data, err := daily.Load(ctx, s.source, p, symbol, candles, n)
+	if err != nil {
+		return nil, err
 	}
-	fields := map[string]value{}
-	for _, path := range p.Fields() {
-		v, ok, err := s.source.Field(ctx, symbol, path)
-		if err != nil {
-			return nil, err
-		}
-		fields[path.Raw] = value{v, ok}
-	}
-
 	var st rule.State
 	var out []Alert
 	for i, c := range candles {
-		snap := day{close: c.Close, date: c.Date, indicators: ind, fields: fields}
-		fired := p.Evaluate(snap, &st).Fired
-		if fired && i >= len(candles)-days {
+		snap := data.Day(i)
+		if p.Evaluate(snap, &st).Fired && i >= len(candles)-days {
 			out = append(out, Alert{Symbol: symbol, TriggeredAt: c.Date, Values: p.Values(snap)})
 		}
 	}
 	return out, nil
-}
-
-type value struct {
-	v  float64
-	ok bool
-}
-
-// day is one daily candle as a rule.Snapshot.
-type day struct {
-	close      float64
-	date       string
-	indicators map[string]map[string]float64
-	fields     map[string]value
-}
-
-func (d day) Price() (float64, bool) { return d.close, true }
-
-func (d day) Indicator(spec rule.IndicatorSpec) (float64, bool) {
-	v, ok := d.indicators[spec.Key()][d.date]
-	return v, ok
-}
-
-func (d day) Field(path rule.FieldPath) (float64, bool) {
-	f := d.fields[path.Raw]
-	return f.v, f.ok
 }
