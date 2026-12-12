@@ -154,7 +154,15 @@ then `run_evals.py --after-restart state.json`.
 **Start from PR #2.** It already has a `Dockerfile` and a Fly.io config
 (branch `claude/ws-stream-28b891`). Review and reuse them instead of writing new
 ones: branch from that branch, or wait until #2 is merged. The Claude session on
-Task 2 won't deploy anything. The host is the user's choice (Fly.io recommended).
+Task 2 won't deploy anything.
+
+**Host:** use **Fly.io** by default. It needs the least setup: persistent volume,
+HTTPS and deploy from the Dockerfile, with config already in PR #2. **AWS** is
+also available if Fly.io doesn't work out. On AWS, keep it to one always-on box:
+EC2 (or Lightsail) with an EBS-backed disk for `DB_PATH`, and Caddy in front for
+automatic HTTPS. Don't use anything that loses the disk on restart (Fargate
+without EFS, App Runner): SQLite must survive `kill -9` and redeploys. Ask the
+user before creating resources or spending money on either.
 
 - Multi-stage `Dockerfile`: static binary (`CGO_ENABLED=0`; `modernc.org/sqlite`
   is pure Go), entrypoint `serve`, `DB_PATH` on a **persistent volume**.
@@ -233,6 +241,6 @@ are merged, and data survives a redeploy or restart.
 ## Log
 
 - e967fe7: framework on `main` (rule language, tick engine, eval ticks, CRUD, alerts, OpenAPI).
-- Task 1: Claude, PR #1 (Levels 1 and 6), waiting on the API key for a live eval run.
+- Task 1: Claude, PR #1 (Levels 1 and 6). Live evals pass: validation 8/8, CRUD 5/5, daily 13/13, fundamentals 3/3. Not merged yet.
 - Task 2: Claude, draft PR #2 (Levels 2 and 3), passes stream and restart evals against a fake WebSocket.
 - Task 3: ChatGPT, in progress.
