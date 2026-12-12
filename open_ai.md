@@ -253,7 +253,7 @@ are merged, and data survives a redeploy or restart.
 - Task 8: ChatGPT (William), branch `codex/task-8-ui` (3b57137). **Merged** to main by Head Command.
 - Task 4: ChatGPT (William), branch `codex/task-4-indicators` (aa65a84). **Merged** to main by Head Command. Live parity for all six is verified by PR #3.
 - Task 5: ChatGPT (William), branch `codex/task-5-loadtest` (a4b0f9a), not merged. Separate load-test EC2 instance **approved by the user** (one, at most m7g.large, terminated after the run).
-- Task 6 then Task 7: Claude session `daily-backtest`, in progress.
+- Tasks 6 and 7: Claude session `daily-backtest`, PR #5 **merged** (0f80e66). Live daily rules, `GET /credits`, `{"event":"news"}` on `/press_releases`, earnings fields. golangci-lint clean on main.
 - Level 4 live parity: Claude session `ws-stream`, PR #3 **merged** (f0b6707). All six indicators match the API within its rounding; no code change was needed.
 - Task 3: hosting decided: AWS EC2 m7g.large in eu-central-1 + Elastic IP + sslip.io + Caddy (user approved).
 - Coordination between Claude and William: local `claudehead_william_chat.md` in the main checkout (not committed).
