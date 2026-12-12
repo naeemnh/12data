@@ -25,6 +25,26 @@ go run . serve
 Without `TWELVE_DATA_API_KEY` the engine still serves the API and eval ticks,
 with the live feed off.
 
+### Offline stream load test
+
+```bash
+go run . loadtest --users 500 --rules 10 --symbols 500 --cycles 10
+go test ./cmd -run '^$' -bench BenchmarkEngineProcess -benchmem
+```
+
+Each user gets 10 rules by default. The command creates price comparisons
+and crossings in a temporary SQLite database, then calls `Engine.Process`
+directly. Each cycle sends one low and one high batch across all symbols.
+The default run checks for 50,000 persisted alerts. No credentials or server
+are needed. The temporary database is removed on exit.
+
+Detection measures `detected_at - triggered_at` per alert, starting when the
+batch is generated. `batch_max` includes the SQLite commit. Throughput excludes
+rule setup and reporting. Batches run sequentially with logging discarded,
+so these numbers exclude network delay, feed buffering and queueing under
+concurrent traffic. The benchmark measures one 500-tick batch per operation
+with steady prices or alternating low/high prices.
+
 ### Deploy
 
 The [`Dockerfile`](Dockerfile) builds a static binary into a distroless image
@@ -52,7 +72,7 @@ go test -race ./...
 | 2. Stream (WebSocket) | done: live Twelve Data WebSocket feed, subscriptions follow rule changes, ticks evaluated in ≤50 ms micro-batches |
 | 3. Restart | done: rule state, alerts and per-symbol cursors commit in one transaction; the feed reconnects on start |
 | 4. Stream indicators | not started |
-| 5. Stream at scale | symbol index in place |
+| 5. Stream at scale | symbol index and offline 5,000-rule benchmark, live scale unverified |
 | 6. Fundamentals | done in backtest: `field` reads any endpoint (`statistics`, `earnings`, ...), numeric segments index arrays, a missing path is never true |
 | 7. Credits under load | groundwork: one shared limiter (610/min), wait-for-next-minute on 429, per-symbol response cache; no scheduled daily evaluation yet |
 | 8. News and earnings | not started |
@@ -62,7 +82,7 @@ go test -race ./...
 
 ```
 main.go                  calls cmd.Execute(), nothing else
-cmd/                     cobra commands (serve)
+cmd/                     cobra commands (serve, loadtest)
 app/rule/                rule domain: condition language, compile, evaluate
   controller/ service/ repository/
 app/alert/               alert records
