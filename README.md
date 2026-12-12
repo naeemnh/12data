@@ -45,6 +45,26 @@ so these numbers exclude network delay, feed buffering and queueing under
 concurrent traffic. The benchmark measures one 500-tick batch per operation
 with steady prices or alternating low/high prices.
 
+#### Bounded burst on an approved separate Linux instance
+
+With the binary already built, use GNU time to capture maximum resident set
+size in KiB for the entire process, including setup and reporting.
+
+```bash
+/usr/bin/time -v ./alertengine loadtest --burst --users 500 --rules 10 --symbols 500 --cycles 10
+```
+
+Burst mode caps the workload at 5,000 rules, 500 symbols and 10 cycles.
+A producer schedules one all-symbol batch every 5 ms, independent of the
+single consumer. At these limits, 20 batches offer 10,000 ticks over 95 ms.
+The queue holds all 20 scheduled timestamps. Detection p50/p99 include
+scheduler delay and queue wait from planned arrival to detection, excluding
+the firing batch's commit. Batch maximum includes commit and excludes queue
+wait. The command reports offered and successfully processed ticks and
+checks each expected rule, user, symbol and high-price timestamp. Missing,
+duplicate or unexpected alerts fail the run. This synthetic test excludes
+network and feed latency and does not model a production queue's drop policy.
+
 ### Deploy
 
 The [`Dockerfile`](Dockerfile) builds a static binary into a distroless image

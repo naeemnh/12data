@@ -96,3 +96,45 @@ func TestInvalidWorkload(t *testing.T) {
 		}
 	}
 }
+
+func TestBurstErrors(t *testing.T) {
+	ctx := t.Context()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	start := time.Unix(100, 0)
+	_, err = db.ExecContext(ctx, `INSERT INTO rules(rule_id,user_id,name,symbols,condition,created_at)
+ VALUES ('r','u','test','["EVAL:A"]','{}',0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two identical highs mask a missing second high. A low is unexpected.
+	for i, at := range []time.Time{start.Add(burstGap), start.Add(burstGap), start} {
+		_, err = db.ExecContext(ctx, `INSERT INTO alerts(alert_id,user_id,rule_id,symbol,triggered_at,detected_at,vals)
+ VALUES (?, 'u','r','EVAL:A',?,?,'{}')`, i, at.UnixNano(), at.UnixNano())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, d, u, err := burstErrors(ctx, db, start, 2, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m != 1 || d != 1 || u != 1 {
+		t.Fatalf("missing=%d duplicates=%d unexpected=%d", m, d, u)
+	}
+}
+
+func TestBurstBounds(t *testing.T) {
+	for _, args := range [][]string{{"--users=501"}, {"--cycles=11"}, {"--symbols=501"}} {
+		cmd := newLoadtestCmd()
+		cmd.SilenceUsage = true
+		cmd.SilenceErrors = true
+		cmd.SetArgs(append([]string{"--burst"}, args...))
+		if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "burst limited") {
+			t.Fatalf("args %v: %v", args, err)
+		}
+	}
+}
