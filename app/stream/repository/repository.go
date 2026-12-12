@@ -95,20 +95,17 @@ func (r *Repository) Commit(ctx context.Context, ch stream.Changes) error {
 	if err := cursors.Flush(ctx); err != nil {
 		return fmt.Errorf("save symbol cursor: %w", err)
 	}
-	if len(ch.Candles) > 0 {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO eval_candles (symbol, interval, start, open, high, low, close)
-			VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (symbol, interval, start) DO UPDATE SET
-			open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close`)
-		if err != nil {
-			return err
+	candles := database.NewWriteBatch(tx, `INSERT INTO eval_candles (symbol, interval, start, open, high, low, close) VALUES `,
+		` ON CONFLICT (symbol, interval, start) DO UPDATE SET open = excluded.open, high = excluded.high,
+		low = excluded.low, close = excluded.close`, 7, len(ch.Candles))
+	for _, c := range ch.Candles {
+		if err := candles.Add(ctx, c.Symbol, c.Interval, c.Candle.Start.UnixNano(),
+			c.Candle.Open, c.Candle.High, c.Candle.Low, c.Candle.Close); err != nil {
+			return fmt.Errorf("save eval candle: %w", err)
 		}
-		defer func() { _ = stmt.Close() }()
-		for _, c := range ch.Candles {
-			if _, err := stmt.ExecContext(ctx, c.Symbol, c.Interval, c.Candle.Start.UnixNano(),
-				c.Candle.Open, c.Candle.High, c.Candle.Low, c.Candle.Close); err != nil {
-				return fmt.Errorf("save eval candle: %w", err)
-			}
-		}
+	}
+	if err := candles.Flush(ctx); err != nil {
+		return fmt.Errorf("save eval candle: %w", err)
 	}
 	for key, from := range ch.HistoryFrom {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM eval_candles WHERE symbol = ? AND interval = ? AND start < ?`,
