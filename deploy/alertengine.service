@@ -1,0 +1,19 @@
+[Unit]
+Description=12data alert engine
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=alertengine
+EnvironmentFile=/etc/alertengine/env
+WorkingDirectory=/var/lib/alertengine
+ExecStart=/usr/local/bin/alertengine serve
+Restart=always
+RestartSec=100ms
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/alertengine
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

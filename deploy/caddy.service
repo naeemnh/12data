@@ -1,0 +1,14 @@
+[Unit]
+Description=Caddy
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=caddy
+Environment=HOME=/var/lib/caddy XDG_DATA_HOME=/var/lib/caddy XDG_CONFIG_HOME=/var/lib/caddy
+ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+ExecReload=/usr/local/bin/caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=always
+LimitNOFILE=65536
+[Install]
+WantedBy=multi-user.target

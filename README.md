@@ -5,8 +5,8 @@ A Go alert engine for the [Twelve Data](https://twelvedata.com) backend hackatho
 market events as rules; the engine watches the market and records exactly one
 alert per firing.
 
-**Public URL:** _to be filled in by the deploy_ (HTTPS; the API and the
-dashboard are served from its root).
+**Public URL:** https://52-28-224-91.sslip.io (HTTPS; the API and the dashboard are served from its
+root). Live until December 19.
 
 ## Run
 
@@ -36,16 +36,25 @@ with the live feed off.
 
 ### Deploy
 
-The [`Dockerfile`](Dockerfile) builds a static binary into a distroless image
-that runs `serve`; SQLite lives on a volume at `/data`. On Fly.io
-([`fly.toml`](fly.toml)) there is one machine that never auto-stops, since the
-feed must run without HTTP traffic:
+The judging instance runs on AWS EC2 (`m7g.large`, Graviton, `eu-central-1`)
+with an Elastic IP, and only ports 80 and 443 are open to the internet. The
+engine is a static `linux/arm64` binary run by systemd
+([`deploy/alertengine.service`](deploy/alertengine.service)) with
+`Restart=always`, so a `kill -9` brings it back in about 100 ms; SQLite lives
+in `/var/lib/alertengine`. Caddy ([`deploy/Caddyfile`](deploy/Caddyfile))
+terminates HTTPS with an automatic certificate and retries the upstream for
+up to 10 s, so a request that lands during a restart waits instead of getting
+a 502.
 
 ```bash
-fly volumes create engine_data --size 1
-fly secrets set TWELVE_DATA_API_KEY=...
-fly deploy
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o alertengine .
+# on the host: install it as /usr/local/bin/alertengine, put
+# TWELVE_DATA_API_KEY in /etc/alertengine/env (mode 600), then
+sudo systemctl enable --now alertengine caddy
 ```
+
+The [`Dockerfile`](Dockerfile) and [`fly.toml`](fly.toml) build the same
+binary into a distroless image, for hosts that run containers.
 
 The API is described in [`/openapi.yaml`](internal/server/openapi.yaml).
 

@@ -1,0 +1,7 @@
+{$SITE_ADDRESS} {
+	encode gzip
+	reverse_proxy localhost:8080 {
+		lb_try_duration 10s
+		lb_try_interval 100ms
+	}
+}
