@@ -24,3 +24,12 @@ npm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+
+# Engine data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# AI transcripts go to the organisers, never the repo
+ai-transcripts/

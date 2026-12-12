@@ -1,0 +1,88 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	alertcontroller "github.com/naeemnh/12data/app/alert/controller"
+	alertrepository "github.com/naeemnh/12data/app/alert/repository"
+	rulecontroller "github.com/naeemnh/12data/app/rule/controller"
+	rulerepository "github.com/naeemnh/12data/app/rule/repository"
+	ruleservice "github.com/naeemnh/12data/app/rule/service"
+	streamcontroller "github.com/naeemnh/12data/app/stream/controller"
+	streamrepository "github.com/naeemnh/12data/app/stream/repository"
+	streamservice "github.com/naeemnh/12data/app/stream/service"
+	"github.com/naeemnh/12data/internal/config"
+	"github.com/naeemnh/12data/internal/database"
+	"github.com/naeemnh/12data/internal/server"
+)
+
+func newServeCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "serve",
+		Short: "Run the HTTP API and the stream engine",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return serve(cmd.Context(), config.FromEnv())
+		},
+	}
+}
+
+func serve(ctx context.Context, cfg config.Config) error {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	slog.SetDefault(log)
+
+	db, err := database.Open(ctx, cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+
+	alerts := alertrepository.New(db)
+	rules := rulerepository.New(db)
+	engine := streamservice.New(streamrepository.New(db, alerts), log)
+	ruleSvc := ruleservice.New(rules, engine)
+
+	all, err := rules.All(ctx)
+	if err != nil {
+		return fmt.Errorf("load rules: %w", err)
+	}
+	if err := engine.Load(ctx, all); err != nil {
+		return err
+	}
+	log.Info("engine loaded", "rules", len(all), "symbols", len(engine.Symbols()))
+
+	srv := &http.Server{
+		Addr: cfg.Addr,
+		Handler: server.New(log,
+			rulecontroller.New(ruleSvc, log),
+			alertcontroller.New(alerts, log),
+			streamcontroller.NewEval(engine, cfg.EvalToken, log),
+		),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", cfg.Addr)
+		errc <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
