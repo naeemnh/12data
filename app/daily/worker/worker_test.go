@@ -52,11 +52,11 @@ func (f *fakeSource) Field(context.Context, string, rule.FieldPath) (float64, bo
 	return 0, false, nil
 }
 
-func (f *fakeSource) add(symbol, date string, close float64) {
+func (f *fakeSource) add(symbol, date string, price float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := f.series[symbol]
-	s.Candles = append(s.Candles, twelvedata.Candle{Date: date, Close: close})
+	s.Candles = append(s.Candles, twelvedata.Candle{Date: date, Close: price})
 	f.series[symbol] = s
 }
 

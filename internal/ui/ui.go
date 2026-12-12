@@ -14,6 +14,7 @@ var index []byte
 //go:embed assets
 var files embed.FS
 
+// Register serves the dashboard at / and its assets.
 func Register(r gin.IRouter) {
 	r.GET("/", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", index)

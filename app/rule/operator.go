@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -34,11 +35,4 @@ var operators = map[string]Operator{
 	}},
 }
 
-func operatorNames() string {
-	names := make([]string, 0, len(operators))
-	for n := range operators {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	return strings.Join(names, ", ")
-}
+func operatorNames() string { return strings.Join(slices.Sorted(maps.Keys(operators)), ", ") }

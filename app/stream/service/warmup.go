@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/naeemnh/12data/app/stream"
@@ -66,7 +67,7 @@ func (e *Engine) RunWarmup(ctx context.Context, api *twelvedata.Client) {
 // Ask for UTC explicitly so daylight saving and the exchange's local zone
 // cannot change which bars are already closed.
 func closedHistory(ctx context.Context, api *twelvedata.Client, symbol, interval string, cutoff time.Time) ([]stream.Candle, error) {
-	raw, err := api.Get(ctx, "time_series", url.Values{"symbol": {symbol}, "interval": {interval}, "timezone": {"UTC"}, "outputsize": {"5000"}})
+	raw, err := api.Get(ctx, "time_series", url.Values{"symbol": {symbol}, "interval": {interval}, "timezone": {"UTC"}, "outputsize": {strconv.Itoa(stream.WarmupCandles)}})
 	if err != nil {
 		return nil, err
 	}

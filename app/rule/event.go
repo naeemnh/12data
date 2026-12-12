@@ -6,11 +6,14 @@ import (
 	"strings"
 )
 
+// EventNews is the event kind of a rule that fires once per news item.
+const EventNews = "news"
+
 // eventKinds is the single place to add a new event rule. An event rule is
 // {"event": "<kind>"} as the whole condition; it fires once per event (for
 // example once per news item) instead of on a false→true edge, so it is
 // evaluated by the worker that watches that kind of event, not by Evaluate.
-var eventKinds = []string{"news"}
+var eventKinds = []string{EventNews}
 
 func (p *Program) eventNode(obj map[string]json.RawMessage, path string, depth int) (node, error) {
 	var kind string
