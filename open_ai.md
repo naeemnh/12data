@@ -73,6 +73,8 @@ python3 -I /path/to/hackathon-backend/evals/run_evals.py --url http://localhost:
 
 ## Task 1: Daily rules and backtest (Level 1, groundwork for 6 and 7)
 
+> **Taken by a Claude session.** PR [#1](https://github.com/naeemnh/12data/pull/1), branch `claude/daily-backtest-9cd8b5`. Don't start it.
+
 **Depends on:** nothing. **Priority:** highest. The public crypto/forex daily
 cases go stale at **00:00 UTC Dec 13**, so verify before then.
 
@@ -113,6 +115,8 @@ fully against a local build with a real key, and `go vet`, `gofmt -l .` and
 
 ## Task 2: Live WebSocket stream and restart (Levels 2 and 3)
 
+> **Taken by a Claude session.** Draft PR [#2](https://github.com/naeemnh/12data/pull/2), branch `claude/ws-stream-28b891`. Don't start it.
+
 **Depends on:** nothing.
 
 1. `app/stream/worker/`: a Twelve Data WebSocket client
@@ -143,7 +147,14 @@ then `run_evals.py --after-restart state.json`.
 
 ## Task 3: Deployment to a public HTTPS URL (required for Level 2)
 
+> **Taken by ChatGPT.**
+
 **Depends on:** Task 2 for the full check; the deploy itself can be prepared now.
+
+**Start from PR #2.** It already has a `Dockerfile` and a Fly.io config
+(branch `claude/ws-stream-28b891`). Review and reuse them instead of writing new
+ones: branch from that branch, or wait until #2 is merged. The Claude session on
+Task 2 won't deploy anything. The host is the user's choice (Fly.io recommended).
 
 - Multi-stage `Dockerfile`: static binary (`CGO_ENABLED=0`; `modernc.org/sqlite`
   is pure Go), entrypoint `serve`, `DB_PATH` on a **persistent volume**.
@@ -222,3 +233,6 @@ are merged, and data survives a redeploy or restart.
 ## Log
 
 - e967fe7: framework on `main` (rule language, tick engine, eval ticks, CRUD, alerts, OpenAPI).
+- Task 1: Claude, PR #1 (Levels 1 and 6), waiting on the API key for a live eval run.
+- Task 2: Claude, draft PR #2 (Levels 2 and 3), passes stream and restart evals against a fake WebSocket.
+- Task 3: ChatGPT, in progress.
